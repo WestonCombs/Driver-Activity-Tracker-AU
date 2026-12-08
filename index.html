@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relief &amp; Rover Operations</title>
+<link rel="stylesheet" href="style.css">
+<main>
+  <header><h1>Relief &amp; Rover Operations</h1><p id="identity">Staff sign-in</p></header>
+  <p id="notice" role="status"></p>
+  <form id="login" hidden>
+    <label>Work email<input name="email" type="email" autocomplete="username" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <button>Sign in</button>
+  </form>
+  <section id="workspace" hidden>
+    <div class="toolbar"><h2 id="view"></h2><button id="logout" class="secondary">Sign out</button></div>
+    <div id="active"></div>
+    <form id="entry" hidden>
+      <h3 id="formTitle"></h3>
+      <label><span id="titleLabel"></span><select name="title" required></select></label>
+      <label id="locationLabel">Location<select name="location"></select></label>
+      <label id="buildingLabel" hidden>Building Location<select name="building"></select></label>
+      <label>Details / Notes (optional)<textarea name="notes" maxlength="500"></textarea></label>
+      <button id="submitJob"></button>
+    </form>
+    <div id="records"></div>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</html>
