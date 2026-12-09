@@ -1,4 +1,4 @@
-# Relief & Rover Operations
+# Driver Activity Tracker Allied Universal
 
 Upload the contents of this folder to the root of a GitHub repository. This is a static web app with a Supabase backend. The original offline demo is separate.
 
@@ -27,7 +27,9 @@ For a local check, serve this folder over HTTP with a local static server. Openi
 
 ## Operator controls
 
-An operator starts in the Operator view when the app opens. The **Preview user** dropdown shows the current view and switches between Officer, Driver, and Operator. The **Manage dropdown options** form in the Operator view edits the shared driver actions, officer services, and locations. Existing jobs keep their original labels when options change.
+An operator starts at **At a Glance**. Select **More Details** beneath the compact table to see activity totals, timestamps, and notes. **Home** returns to **At a Glance**. The top-right menu also opens **Manage dropdown options** and lets an operator preview the Officer or Driver screen. In a preview, the menu offers **Exit Officer Preview** or **Exit Driver Preview**, plus **Sign out**. The option editor manages shared driver actions, officer services, and locations. Existing jobs keep their original labels when options change.
+
+The original dropdown choices remain available on databases that have only run `setup.sql`. Run `operator-controls.sql` to make those choices editable and enable job controls in operator previews.
 
 `operatorMultiUserControls` defaults to `true` in the migration. Because the frontend is static, this setting lives in Supabase, where the job functions can enforce it. Run this in the SQL Editor to make the previews read-only:
 
@@ -42,8 +44,8 @@ Set it back to `true` to let operators submit requests in Officer view and start
 - Sign in as Post, submit an ADC2 request, and verify the building location appears. Post accounts can see their own requests.
 - On two separate driver sessions, try claiming the same request. One driver should succeed. Confirm that driver cannot start another job while busy.
 - Finish the request and verify the Post and Operations views update. The page checks for updates every five seconds while visible and refreshes on return.
-- Start and finish a driver activity, then check the Operations Compact table and expandable timestamps.
-- As an operator, add, rename, and remove options and verify the changes appear in both preview and staff sessions. Check both values of `operatorMultiUserControls` and verify that a fresh app load starts in Operator view.
+- Start and finish a driver activity, then check the compact table in At a Glance and the timestamps in More Details.
+- As an operator, add, rename, and remove options and verify the changes appear in both preview and staff sessions. Check both values of `operatorMultiUserControls` and verify that a fresh operator session starts at At a Glance.
 - Repeat with phones on cellular data and the Operations computer on its normal network.
 
 The app starts with an empty shared database. Test with sample requests before using it on shift.

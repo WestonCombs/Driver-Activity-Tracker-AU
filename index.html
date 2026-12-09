@@ -2,10 +2,31 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Relief &amp; Rover Operations</title>
+<title>Driver Activity Tracker</title>
 <link rel="stylesheet" href="style.css">
 <main>
-  <header><h1>Relief &amp; Rover Operations</h1><p id="identity">Staff sign-in</p></header>
+  <header>
+    <div><h1>Driver Activity Tracker <span id="roleLabel" hidden></span></h1><p id="screen" tabindex="-1">Staff sign-in</p></div>
+    <div class="header-controls">
+    <button type="button" id="home" hidden>Home</button>
+    <details id="accountMenu" hidden>
+      <summary aria-label="Account menu"><span aria-hidden="true">☰</span></summary>
+      <div class="menu-panel">
+        <label id="previewLabel" hidden>Preview user
+          <select id="previewUser">
+            <option value="operations">Operator</option>
+            <option value="post">Officer</option>
+            <option value="driver">Driver</option>
+          </select>
+        </label>
+        <button type="button" id="glanceMenu" class="secondary" hidden>At a Glance</button>
+        <button type="button" id="manageOptions" class="secondary" aria-controls="optionManager" hidden>Manage dropdown options</button>
+        <button type="button" id="exitPreview" class="secondary" hidden></button>
+        <button type="button" id="logout" class="secondary">Sign out</button>
+      </div>
+    </details>
+    </div>
+  </header>
   <p id="notice" role="status"></p>
   <form id="login" hidden>
     <label>Work email<input name="email" type="email" autocomplete="username" required></label>
@@ -13,17 +34,9 @@
     <button>Sign in</button>
   </form>
   <section id="workspace" hidden>
-    <div class="toolbar"><h2 id="view"></h2><button id="logout" class="secondary">Sign out</button></div>
-    <label id="previewLabel" hidden>Preview user
-      <select id="previewUser">
-        <option value="operations">Operator</option>
-        <option value="post">Officer</option>
-        <option value="driver">Driver</option>
-      </select>
-    </label>
     <p id="previewStatus" class="muted" hidden>Preview only. Job controls are disabled.</p>
     <section id="optionManager" hidden>
-      <h3>Manage dropdown options</h3>
+      <p id="optionSetup" class="muted" hidden>Run supabase/operator-controls.sql in Supabase to edit the original dropdown options.</p>
       <form id="optionEditor">
         <label>Dropdown
           <select name="category">
@@ -51,7 +64,9 @@
       <label>Details / Notes (optional)<textarea name="notes" maxlength="500"></textarea></label>
       <button id="submitJob"></button>
     </form>
+    <button type="button" id="exportExcel" class="secondary" hidden>Export to Excel</button>
     <div id="records"></div>
+    <button type="button" id="moreDetails" hidden>More Details</button>
   </section>
 </main>
 <script type="module" src="app.js"></script>
