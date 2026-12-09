@@ -4,7 +4,7 @@ Upload the contents of this folder to the root of a GitHub repository. This is a
 
 ## Connect Supabase
 
-1. Create a Supabase project. Run `supabase/setup.sql` once in its SQL Editor. Use a fresh project for testing.
+1. For a new Supabase project, run `supabase/setup.sql` once in its SQL Editor. Then run `supabase/operator-controls.sql` once. For an existing project that already ran setup, run only `supabase/operator-controls.sql` before deploying the updated frontend.
 2. In Authentication, disable public sign-ups and create staff users with email and password. Copy each user ID from Authentication → Users. Provision credentials privately outside this repository.
 3. Assign one role per account. Run the following in the SQL Editor, replacing each sample ID with a real user ID. Repeat for additional staff.
 
@@ -25,12 +25,25 @@ insert into public.staff (id, name, role) values
 
 For a local check, serve this folder over HTTP with a local static server. Opening index.html directly as a file can prevent browser modules from loading.
 
+## Operator controls
+
+An operator starts in the Operator view when the app opens. The **Preview user** dropdown shows the current view and switches between Officer, Driver, and Operator. The **Manage dropdown options** form in the Operator view edits the shared driver actions, officer services, and locations. Existing jobs keep their original labels when options change.
+
+`operatorMultiUserControls` defaults to `true` in the migration. Because the frontend is static, this setting lives in Supabase, where the job functions can enforce it. Run this in the SQL Editor to make the previews read-only:
+
+```sql
+update public.app_settings set "operatorMultiUserControls" = false where singleton;
+```
+
+Set it back to `true` to let operators submit requests in Officer view and start, claim, and finish jobs in Driver view. Jobs use the operator's own account. Operators can manage options with either setting.
+
 ## Verify before staff use
 
 - Sign in as Post, submit an ADC2 request, and verify the building location appears. Post accounts can see their own requests.
 - On two separate driver sessions, try claiming the same request. One driver should succeed. Confirm that driver cannot start another job while busy.
 - Finish the request and verify the Post and Operations views update. The page checks for updates every five seconds while visible and refreshes on return.
 - Start and finish a driver activity, then check the Operations Compact table and expandable timestamps.
+- As an operator, add, rename, and remove options and verify the changes appear in both preview and staff sessions. Check both values of `operatorMultiUserControls` and verify that a fresh app load starts in Operator view.
 - Repeat with phones on cellular data and the Operations computer on its normal network.
 
 The app starts with an empty shared database. Test with sample requests before using it on shift.
