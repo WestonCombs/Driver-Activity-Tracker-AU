@@ -14,6 +14,34 @@
   </form>
   <section id="workspace" hidden>
     <div class="toolbar"><h2 id="view"></h2><button id="logout" class="secondary">Sign out</button></div>
+    <label id="previewLabel" hidden>Preview user
+      <select id="previewUser">
+        <option value="operations">Operator</option>
+        <option value="post">Officer</option>
+        <option value="driver">Driver</option>
+      </select>
+    </label>
+    <p id="previewStatus" class="muted" hidden>Preview only. Job controls are disabled.</p>
+    <section id="optionManager" hidden>
+      <h3>Manage dropdown options</h3>
+      <form id="optionEditor">
+        <label>Dropdown
+          <select name="category">
+            <option value="action">Driver actions</option>
+            <option value="service">Officer services</option>
+            <option value="location">Locations</option>
+          </select>
+        </label>
+        <label>Option<select name="option"></select></label>
+        <label>Label<input name="label" maxlength="100" required></label>
+        <label id="requiresLocationLabel"><input name="requiresLocation" type="checkbox"> Require a location for this action</label>
+        <label id="buildingsLabel" hidden>Building locations (one per line)<textarea name="buildings"></textarea></label>
+        <div class="editor-buttons">
+          <button id="saveOption">Add option</button>
+          <button type="button" id="removeOption" class="secondary" hidden>Remove option</button>
+        </div>
+      </form>
+    </section>
     <div id="active"></div>
     <form id="entry" hidden>
       <h3 id="formTitle"></h3>
