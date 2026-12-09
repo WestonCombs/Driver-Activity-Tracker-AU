@@ -66,5 +66,5 @@ update public.app_settings set "operatorMultiUserControls" = false where singlet
 
 Set it back to `true` to allow creating, claiming, and finishing jobs from previews. Those actions use the signed-in Supervisor or Admin's assigned name.
 
-For job comments, run supabase/job-comments.sql once after supervisor-admin.sql and before deploying the updated frontend. Private comments are visible only to supervisors and admins.
+For job comments, run `supabase/job-comments.sql` once after `supabase/supervisor-admin.sql`. Deploy the updated `gateway/worker.js` to Cloudflare before deploying the updated frontend so the Worker allows loading, posting, and finishing jobs with comments. Private comments are visible only to supervisors and admins.
 If you already applied the original job-comments migration, run supabase/job-comments-admin-access.sql to give admins access to private comments.
