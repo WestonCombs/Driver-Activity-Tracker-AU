@@ -205,7 +205,12 @@ function details(job) {
 
 const dialog = get('actionDialog');
 const dialogForm = get('dialogForm');
+const commentBody = get('commentBody');
+const commentVisibilityLabel = get('commentVisibilityLabel');
 get('dialogCancel').onclick = () => dialog.close('cancel');
+commentBody.addEventListener('input', () => {
+  commentVisibilityLabel.hidden = !commentBody.value.trim();
+});
 
 function setupDialog(title, action) {
   dialogForm.reset();
@@ -214,7 +219,8 @@ function setupDialog(title, action) {
   get('dialogSubmit').hidden = !action;
   get('dialogSubmit').disabled = false;
   get('commentFields').hidden = true;
-  get('commentBody').required = false;
+  commentBody.required = false;
+  commentVisibilityLabel.hidden = true;
   get('commentList').replaceChildren();
   get('dialogError').textContent = '';
   dialog.returnValue = '';
@@ -241,15 +247,17 @@ async function jobDialog(job, finish = false) {
   dialog.onclose = () => { dialog.token = null; };
   get('commentFields').hidden = !write;
   get('commentLabel').textContent = finish ? 'Comment (optional)' : 'Comment';
-  get('commentBody').required = !finish && write;
+  commentBody.required = !finish && write;
   dialogForm.onsubmit = async event => {
     event.preventDefault();
-    const body = get('commentBody').value.trim();
+    const body = commentBody.value.trim();
     if (!finish && !body) return;
     get('dialogSubmit').disabled = true;
     try {
-      const {error} = await client.rpc(finish ? 'finish_job_with_comment' : 'comment_on_job',
-        {p_id: job.id, p_body: body, p_private: get('commentVisibility').value === 'private'});
+      const {error} = finish && !body
+        ? await client.rpc('finish_job', {p_id: job.id})
+        : await client.rpc(finish ? 'finish_job_with_comment' : 'comment_on_job',
+          {p_id: job.id, p_body: body, p_private: get('commentVisibility').value === 'private'});
       if (dialog.token !== token) return;
       if (error) { get('dialogError').textContent = error.message; return; }
       dialog.close();
