@@ -9,6 +9,7 @@
     <div><h1>Driver Activity Tracker <span id="roleLabel" hidden></span></h1><p id="screen" tabindex="-1">Staff sign-in</p></div>
     <div class="header-controls">
     <button type="button" id="home" hidden>Home</button>
+    <button type="button" id="glanceMenu" class="secondary" hidden>At a Glance</button>
     <details id="accountMenu" hidden>
       <summary aria-label="Account menu"><span aria-hidden="true">☰</span></summary>
       <div class="menu-panel">
@@ -18,9 +19,9 @@
             <option value="driver">Driver</option>
           </select>
         </label>
-        <button type="button" id="glanceMenu" class="secondary" hidden>At a Glance</button>
         <button type="button" id="manageOptions" class="secondary" aria-controls="optionManager" hidden>Manage dropdown options</button>
         <button type="button" id="auditMenu" class="secondary" hidden>Audit Log</button>
+        <button type="button" id="recentMenu" class="secondary" hidden>Recent requests</button>
         <button type="button" id="changeName" class="secondary" hidden>Change display name</button>
         <button type="button" id="exitPreview" class="secondary" hidden></button>
         <button type="button" id="logout" class="secondary">Sign out</button>
@@ -63,15 +64,18 @@
       </form>
     </section>
     <div id="active"></div>
+    <span id="entryPosition" hidden></span>
     <form id="entry" hidden>
       <h3 id="formTitle"></h3>
       <label><span id="titleLabel"></span><select name="title" required></select></label>
       <label id="locationLabel">Location<select name="location"></select></label>
       <label id="buildingLabel" hidden>Building Location<select name="building"></select></label>
       <label>Details / Notes (optional)<textarea name="notes" maxlength="500"></textarea></label>
-      <button id="submitJob"></button>
+      <div class="entry-actions">
+        <button id="submitJob"></button>
+      </div>
     </form>
-    <button type="button" id="backToGlance" class="secondary" hidden>← Back to At a Glance</button>
+    <button type="button" id="backToGlance" class="secondary" hidden>← Back to shift overview</button>
     <div id="activityFilters" class="toolbar activity-filters" hidden>
       <label>Shift
         <select id="activityShift">
