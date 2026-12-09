@@ -3,7 +3,7 @@ import { supabaseUrl, supabasePublishableKey, trackerGatewayUrl } from './config
 
 const views = { post: 'Officer', driver: 'Driver', supervisor: 'Supervisor', admin: 'Admin' };
 const screens = { post: 'Service Requests', driver: 'Driver Activity', glance: 'At a Glance',
-  details: 'More Details', options: 'Manage dropdown options', audit: 'Audit Log' };
+  details: 'More Details', options: 'Manage dropdown options', audit: 'Audit Log', recent: 'Recent requests' };
 const statuses = { Pending: 'pending', 'In progress': 'in-progress', Complete: 'complete' };
 const activityColumns = ['ID', 'Type', 'Requested by', 'Location', 'Service / Action',
   'Assigned to', 'Status', 'Requested / Started', 'Claimed', 'Completed', 'Duration', 'Notes'];
@@ -22,7 +22,7 @@ const time = value => value ? new Date(value).toLocaleTimeString('en-US',
 const shifts = {morning: [6, 14], afternoon: [14, 22], overnight: [22, 30], day: [0, 24]};
 const activityPageSize = 30;
 const expandedJobs = new Set();
-let activitySelection, glanceSelection;
+let activitySelection;
 
 function dateKey(date) {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
@@ -137,6 +137,7 @@ function syncEditorOptions(reset = false) {
 }
 
 async function showView(role, nextScreen = role === 'operations' ? 'glance' : role, selection = currentSelection()) {
+  const keepEntry = role === viewRole && (nextScreen === 'recent' || screen === 'recent');
   viewRole = role;
   screen = nextScreen;
   ++generation;
@@ -149,10 +150,12 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   get('roleLabel').hidden = false;
   get('workspace').hidden = false;
   get('screen').textContent = screens[screen];
-  get('home').hidden = !operator;
+  get('home').hidden = screen !== 'recent';
+  get('recentMenu').hidden = operator || screen === 'recent';
   get('exitPreview').textContent = preview ? 'Exit ' + views[role] + ' Preview' : '';
   get('exitPreview').hidden = !preview;
   for (const id of ['previewLabel', 'glanceMenu', 'manageOptions']) get(id).hidden = !operator;
+  get('glanceMenu').hidden = !operator || screen === 'glance';
   get('changeName').hidden = elevated();
   get('auditMenu').hidden = !operator || profile.role !== 'admin';
   get('auditPanel').hidden = screen !== 'audit';
@@ -169,10 +172,11 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
     selectActivity(selection);
   }
   exportButton.hidden = screen !== 'details';
-  entry.hidden = operator;
-  entry.reset();
+  (role === 'driver' ? get('records') : get('entryPosition')).after(entry);
+  entry.hidden = screen !== 'post';
+  if (!keepEntry) entry.reset();
   const post = role === 'post';
-  get('formTitle').textContent = post ? 'New service request' : 'Start your own activity';
+  get('formTitle').textContent = post ? 'New service request' : 'Start my own activity';
   get('titleLabel').textContent = post ? 'Service needed' : 'Action';
   get('submitJob').textContent = post ? 'Send request' : 'Start activity';
   get('submitJob').disabled = true;
@@ -199,16 +203,36 @@ function details(job) {
   return el;
 }
 
-function item(job, action, handler, disabled = false) {
+function item(job) {
   const el = node('article', '', 'item');
+  el.dataset.jobId = job.id;
+  el.dataset.title = job.title;
+  el.dataset.destination = where(job);
+  el.tabIndex = -1;
   el.append(badge(job), node('p', job.title), node('p', [where(job), job.driver_name || job.requester].filter(Boolean).join(' · '), 'muted'), details(job));
-  if (action) {
-    const button = node('button', action);
-    button.disabled = disabled;
-    button.onclick = handler;
-    el.append(button);
+  if (job.claimed_at && job.driver_name) {
+    el.insertBefore(node('small', 'Claimed by ' + job.driver_name + ' at ' + format(job.claimed_at)), el.lastChild);
   }
   return el;
+}
+
+function driverItem(job, action, handler, disabled, current = false) {
+  const card = node('article', '', `item driver-item driver-item-${statuses[job.status]}`);
+  const heading = node('div', '', 'driver-item-heading');
+  heading.append(badge(job), node(current ? 'h3' : 'h4', job.title, 'driver-item-title'));
+  const context = [where(job), job.driver_name || job.requester].filter(Boolean).join(' · ');
+  if (context) heading.append(node('p', context, 'muted'));
+  if (job.status === 'Pending') heading.append(node('p', 'Requested ' + format(job.created_at), 'muted'));
+
+  card.append(heading, details(job));
+  if (action) {
+    const button = node('button', action, 'driver-item-action');
+    button.type = 'button';
+    button.disabled = disabled;
+    button.onclick = handler;
+    card.append(button);
+  }
+  return card;
 }
 
 function activityTable(labels, className) {
@@ -220,6 +244,44 @@ function activityTable(labels, className) {
     head.append(th);
   }
   return table;
+}
+
+function eventSection(title, entries) {
+  const section = node('section', '', 'event-section');
+  const fields = node('dl', '', 'event-fields');
+  for (const [label, value] of entries) {
+    const field = node('div');
+    field.append(node('dt', label), node('dd', value));
+    fields.append(field);
+  }
+  section.append(node('h3', title), fields);
+  return section;
+}
+
+function eventDetails(job) {
+  const [id, type, requester, location, title, driver, , started, claimed, completed, elapsed, notes] = activityValues(job);
+  const panel = node('div', '', 'event-panel');
+  const heading = node('div', '', 'event-heading');
+  const identity = node('div');
+  identity.append(node('p', `${id} · ${type}`, 'event-meta'), node('strong', title, 'event-title'));
+  heading.append(identity, badge(job));
+
+  const assignment = [['Location', location]];
+  const timing = [[job.kind === 'request' ? 'Requested' : 'Started', started]];
+  if (job.kind === 'request') {
+    assignment.push(['Requested by', requester]);
+    timing.push(['Claimed', claimed]);
+  }
+  assignment.push(['Assigned to', driver]);
+  timing.push(['Completed', completed], ['Duration', elapsed]);
+
+  panel.append(heading, eventSection('Assignment', assignment), eventSection('Timing', timing));
+  if (job.notes?.trim()) {
+    const note = node('section', '', 'event-section event-notes');
+    note.append(node('h3', 'Notes'), node('p', notes));
+    panel.append(note);
+  }
+  return panel;
 }
 
 function sheet(jobs, hasNext) {
@@ -243,13 +305,7 @@ function sheet(jobs, hasNext) {
     expanded.id = 'event-details-' + job.id;
     const cell = expanded.insertCell();
     cell.colSpan = table.tHead.rows[0].cells.length;
-    const fields = node('dl', '', 'event-fields');
-    activityValues(job).forEach((value, index) => {
-      const field = node('div');
-      field.append(node('dt', activityColumns[index]), node('dd', value));
-      fields.append(field);
-    });
-    cell.append(fields);
+    cell.append(eventDetails(job));
     const updateToggle = () => {
       const open = expandedJobs.has(job.id);
       expanded.hidden = !open;
@@ -547,7 +603,7 @@ async function refresh() {
     viewRole = null;
     get('workspace').hidden = true;
     get('home').hidden = true;
-    for (const id of ['previewLabel', 'glanceMenu', 'manageOptions', 'exitPreview', 'auditMenu', 'changeName']) get(id).hidden = true;
+    for (const id of ['previewLabel', 'glanceMenu', 'manageOptions', 'exitPreview', 'auditMenu', 'recentMenu', 'changeName']) get(id).hidden = true;
     get('screen').textContent = 'Tracker access unavailable';
     say('Your session can no longer access the tracker. Sign out or contact an administrator.');
     return;
@@ -561,10 +617,13 @@ async function refresh() {
     return;
   }
   const managing = screen === 'options';
-  const [open, finished, available, controls] = await Promise.all([
-    managing ? null : jobsForView(client.from('jobs').select('*')).neq('status','Complete').order('created_at'),
-    managing ? null : jobsForView(client.from('jobs').select('*'))
-      .eq('status','Complete').order('id',{ascending:false}).range(page * 30, page * 30 + 30),
+  const recent = screen === 'recent';
+  const scopedJobs = managing ? null : jobsForView(client.from('jobs').select('*'));
+  const [result, available, controls] = await Promise.all([
+    recent ? scopedJobs.eq('status', 'Complete')
+      .order('completed_at', {ascending: false, nullsFirst: false}).order('id', {ascending: false})
+      .range(page * activityPageSize, (page + 1) * activityPageSize)
+      : scopedJobs?.neq('status', 'Complete').order('created_at'),
     client.from('job_options').select('id,category,label,requires_location,buildings').order('id'),
     elevated() ? client.rpc('operator_controls_enabled') : { data: false }
   ]);
@@ -587,7 +646,7 @@ async function refresh() {
   get('previewStatus').hidden = !elevated() || viewRole === 'operations' || operatorMultiUserControls;
   if (catalogState === 'shared' && controls.error) say('Could not load preview settings.');
   if (managing) return;
-  if (open.error || finished.error) {
+  if (result.error) {
     if (!canWork()) {
       get('submitJob').disabled = true;
       for (const button of get('active').querySelectorAll('button')) button.disabled = true;
@@ -597,41 +656,55 @@ async function refresh() {
     say('Could not refresh jobs. Check your connection.');
     return;
   }
-  const jobs = [...open.data, ...finished.data.slice(0,30)];
-  const key = JSON.stringify([page, jobs, finished.data.length, canWork()]);
+  const hasNext = recent && result.data.length > activityPageSize;
+  const jobs = recent ? result.data.slice(0, activityPageSize) : result.data;
+  const key = JSON.stringify([page, jobs, hasNext, canWork()]);
   if (key === previousRows) return;
   previousRows = key;
   const records = get('records');
+  if (recent) {
+    records.replaceChildren(node('h3', 'Completed jobs'));
+    for (const job of jobs) records.append(viewRole === 'driver' ? driverItem(job) : item(job));
+    if (!jobs.length) records.append(node('p', 'No completed jobs to show.', 'muted'));
+    appendPaging(records, page, hasNext);
+    return;
+  }
   const active = get('active');
   active.replaceChildren();
   const mine = viewRole === 'driver' && jobs.find(job => job.status === 'In progress' && ownDriver(job));
   get('submitJob').disabled = !canWork() || Boolean(mine);
-  if (mine) active.append(item(mine, 'Mark finished', () => {
-    if (window.confirm('Are you sure you want to finish this item?')) mutate('finish_job', {p_id: mine.id});
-  }, !canWork()));
-  records.replaceChildren(node('h3', viewRole === 'post' ? 'Your requests' : 'Request queue and recent work'));
+  entry.hidden = viewRole === 'driver' && Boolean(mine);
+  if (mine) active.append(node('h3', 'Current job'), driverItem(mine, 'Finish job', () => {
+    if (window.confirm('Finish this job?')) mutate('finish_job', {p_id: mine.id}, 'Job finished.');
+  }, !canWork(), true));
+  records.replaceChildren(node('h3', viewRole === 'post' ? 'Your requests' : 'Request queue'));
   const visible = jobs.filter(job => job !== mine);
+  if (viewRole === 'driver') visible.sort((a, b) => Number(b.status === 'Pending') - Number(a.status === 'Pending'));
   for (const job of visible) {
-    const claim = viewRole === 'driver' && job.status === 'Pending';
-    records.append(item(job, claim ? 'Claim request' : '', () => mutate('claim_job', {p_id: job.id}), !canWork() || Boolean(mine)));
+    if (viewRole === 'driver') {
+      const claim = job.status === 'Pending' ? 'Claim request' : '';
+      records.append(driverItem(job, claim, () => mutate('claim_job', {p_id: job.id}, 'Request claimed.'), !canWork() || Boolean(mine)));
+    } else {
+      records.append(item(job));
+    }
   }
-  if (!visible.length) records.append(node('p', 'No items yet.', 'muted'));
+  if (!visible.length) records.append(node('p', viewRole === 'driver' ? 'No requests are waiting.' : 'You have no open requests.', 'muted'));
 }
 
-async function save(operation) {
+async function save(operation, success = 'Saved.') {
   if (busy) return false;
   busy = true;
   try {
     const {error} = await operation();
-    say(error ? error.message : 'Saved.');
+    say(error ? error.message : success);
     await refresh();
     return !error;
   } finally { busy = false; }
 }
 
-function mutate(name, args) {
+function mutate(name, args, success) {
   if (!canWork()) return false;
-  return save(() => client.rpc(name, args));
+  return save(() => client.rpc(name, args), success);
 }
 
 function editName(initial) {
@@ -643,6 +716,7 @@ function editName(initial) {
   get('screen').textContent = initial ? 'Set display name' : 'Change display name';
   get('cancelName').hidden = initial;
   get('changeName').hidden = true;
+  get('recentMenu').hidden = true;
   nameEditor.elements.displayName.value = profile.name ?? '';
   nameEditor.hidden = false;
   nameEditor.elements.displayName.focus();
@@ -677,7 +751,7 @@ async function showSession(session) {
   get('login').hidden = Boolean(session);
   accountMenu.hidden = !session;
   accountMenu.open = false;
-  for (const id of ['home', 'previewLabel', 'glanceMenu', 'manageOptions', 'auditMenu', 'changeName',
+  for (const id of ['home', 'previewLabel', 'glanceMenu', 'manageOptions', 'auditMenu', 'recentMenu', 'changeName',
     'exitPreview', 'moreDetails', 'roleLabel', 'auditPanel']) get(id).hidden = true;
   nameEditor.hidden = true;
   exportButton.hidden = true;
@@ -747,12 +821,17 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     showView('operations', nextScreen, selection);
     get('screen').focus();
   };
-  get('home').onclick = get('glanceMenu').onclick = get('exitPreview').onclick = () => navigate('glance');
-  get('moreDetails').onclick = () => {
-    glanceSelection = activitySelection;
-    navigate('details', glanceSelection);
+  const navigateStaff = nextScreen => {
+    if (viewRole !== 'post' && viewRole !== 'driver') return;
+    accountMenu.open = false;
+    showView(viewRole, nextScreen);
+    get('screen').focus();
   };
-  get('backToGlance').onclick = () => navigate('glance', glanceSelection);
+  get('glanceMenu').onclick = get('exitPreview').onclick = () => navigate('glance');
+  get('home').onclick = () => screen === 'recent' ? navigateStaff(viewRole) : navigate('glance');
+  get('recentMenu').onclick = () => navigateStaff('recent');
+  get('moreDetails').onclick = () => navigate('details', activitySelection);
+  get('backToGlance').onclick = () => navigate('glance', activitySelection);
   get('activityShift').onchange = event => changeActivity({...activitySelection, shift: event.target.value});
   get('activityDate').onchange = chooseActivityDate;
   get('activityDate').onclick = event => event.currentTarget.showPicker?.();
@@ -841,13 +920,25 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     const role = viewRole;
     const person = profile;
     if (get('submitJob').disabled) return;
-    const saved = await mutate('create_job', {
+    const submittedFrom = generation;
+    const requestCards = () => [...get('records').querySelectorAll('[data-job-id]')];
+    const existingIds = new Set(requestCards().map(card => card.dataset.jobId));
+    const job = {
       p_title: title.value, p_location: location.value, p_building: building.value,
       p_notes: notes.value.trim(), p_view: role
-    });
-    if (saved && profile === person && viewRole === role) {
+    };
+    const destination = where({location: job.p_location, building: job.p_building});
+    const confirmation = role === 'post'
+      ? `Request sent for ${job.p_title}${destination ? ' at ' + destination : ''}.`
+      : 'Activity started.';
+    const saved = await mutate('create_job', job, confirmation);
+    if (saved && profile === person && viewRole === role && generation === submittedFrom) {
       entry.reset();
       syncLocation();
+      if (role === 'post') {
+        requestCards().reverse().find(card => !existingIds.has(card.dataset.jobId)
+          && card.dataset.title === job.p_title && card.dataset.destination === destination)?.focus();
+      }
     }
   };
   client.auth.onAuthStateChange((event, session) => {
