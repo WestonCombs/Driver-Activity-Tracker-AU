@@ -203,6 +203,81 @@ function details(job) {
   return el;
 }
 
+const dialog = get('actionDialog');
+const dialogForm = get('dialogForm');
+get('dialogCancel').onclick = () => dialog.close('cancel');
+
+function setupDialog(title, action) {
+  dialogForm.reset();
+  get('dialogTitle').textContent = title;
+  get('dialogSubmit').textContent = action;
+  get('dialogSubmit').hidden = !action;
+  get('dialogSubmit').disabled = false;
+  get('commentFields').hidden = true;
+  get('commentBody').required = false;
+  get('commentList').replaceChildren();
+  get('dialogError').textContent = '';
+  dialog.returnValue = '';
+  dialog.showModal();
+}
+
+function confirmAction(title, action) {
+  setupDialog(title, action);
+  return new Promise(resolve => {
+    dialog.onclose = () => resolve(dialog.returnValue === 'accept');
+    dialogForm.onsubmit = event => {
+      event.preventDefault();
+      dialog.close('accept');
+    };
+  });
+}
+
+async function jobDialog(job, finish = false) {
+  const write = viewRole !== 'operations' && job.status !== 'Complete' && canWork();
+  setupDialog((finish ? 'Finish job' : 'Comments') + ' · ' + job.title,
+    finish ? 'Finish job' : write ? 'Post comment' : '');
+  const token = Symbol();
+  dialog.token = token;
+  dialog.onclose = () => { dialog.token = null; };
+  get('commentFields').hidden = !write;
+  get('commentLabel').textContent = finish ? 'Comment (optional)' : 'Comment';
+  get('commentBody').required = !finish && write;
+  dialogForm.onsubmit = async event => {
+    event.preventDefault();
+    const body = get('commentBody').value.trim();
+    if (!finish && !body) return;
+    get('dialogSubmit').disabled = true;
+    try {
+      const {error} = await client.rpc(finish ? 'finish_job_with_comment' : 'comment_on_job',
+        {p_id: job.id, p_body: body, p_private: get('commentVisibility').value === 'private'});
+      if (dialog.token !== token) return;
+      if (error) { get('dialogError').textContent = error.message; return; }
+      dialog.close();
+      say(finish ? 'Job finished.' : 'Comment posted.');
+      await refresh();
+    } finally { if (dialog.token === token) get('dialogSubmit').disabled = false; }
+  };
+  if (finish) return;
+  const {data, error} = await client.rpc('job_comments', {p_id: job.id});
+  if (!dialog.open || dialog.token !== token) return;
+  const list = get('commentList');
+  if (error) { get('dialogError').textContent = error.message; return; }
+  if (!data.length) list.append(node('p', 'No comments to show.', 'muted'));
+  for (const comment of data) {
+    const row = node('article');
+    row.append(node('strong', comment.author), node('small', format(comment.created_at) +
+      (comment.private ? ' · Private' : ' · Public')), node('p', comment.body));
+    list.append(row);
+  }
+}
+
+function commentButton(job) {
+  const button = node('button', 'Comments', 'secondary');
+  button.type = 'button';
+  button.onclick = () => jobDialog(job);
+  return button;
+}
+
 function item(job) {
   const el = node('article', '', 'item');
   el.dataset.jobId = job.id;
@@ -213,6 +288,7 @@ function item(job) {
   if (job.claimed_at && job.driver_name) {
     el.insertBefore(node('small', 'Claimed by ' + job.driver_name + ' at ' + format(job.claimed_at)), el.lastChild);
   }
+  el.append(commentButton(job));
   return el;
 }
 
@@ -232,6 +308,7 @@ function driverItem(job, action, handler, disabled, current = false) {
     button.onclick = handler;
     card.append(button);
   }
+  if (ownDriver(job) || job.creator_session === profile.session_id) card.append(commentButton(job));
   return card;
 }
 
@@ -281,6 +358,7 @@ function eventDetails(job) {
     note.append(node('h3', 'Notes'), node('p', notes));
     panel.append(note);
   }
+  panel.append(commentButton(job));
   return panel;
 }
 
@@ -497,8 +575,8 @@ async function refreshAudit(current) {
   get('activeBlocks').replaceChildren(auditTable('Active blocks', ['Target', 'Type', 'Reason', 'Created', 'Expires', 'Action'],
     blocks.data.map(block => {
       const lift = node('button', 'Lift block', 'secondary');
-      lift.onclick = () => {
-        if (screen === 'audit' && profile?.role === 'admin' && window.confirm('Lift this block?')) {
+      lift.onclick = async () => {
+        if (screen === 'audit' && profile?.role === 'admin' && await confirmAction('Lift this block?', 'Lift block')) {
           save(() => client.rpc('tracker_lift_block', {p_id: block.id}));
         }
       };
@@ -674,9 +752,7 @@ async function refresh() {
   const mine = viewRole === 'driver' && jobs.find(job => job.status === 'In progress' && ownDriver(job));
   get('submitJob').disabled = !canWork() || Boolean(mine);
   entry.hidden = viewRole === 'driver' && Boolean(mine);
-  if (mine) active.append(node('h3', 'Current job'), driverItem(mine, 'Finish job', () => {
-    if (window.confirm('Finish this job?')) mutate('finish_job', {p_id: mine.id}, 'Job finished.');
-  }, !canWork(), true));
+  if (mine) active.append(node('h3', 'Current job'), driverItem(mine, 'Finish job', () => jobDialog(mine, true), !canWork(), true));
   records.replaceChildren(node('h3', viewRole === 'post' ? 'Your requests' : 'Request queue'));
   const visible = jobs.filter(job => job !== mine);
   if (viewRole === 'driver') visible.sort((a, b) => Number(b.status === 'Pending') - Number(a.status === 'Pending'));
@@ -735,6 +811,7 @@ function sessionId(session) {
 }
 
 async function showSession(session) {
+  if (dialog.open) dialog.close();
   const current = ++generation;
   loadedSessionId = sessionId(session);
   profile = null;
@@ -906,7 +983,7 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
   get('removeOption').onclick = async () => {
     if (!elevated() || screen !== 'options' || catalogState !== 'shared') return;
     const existing = selectedOption();
-    if (existing && window.confirm('Remove "' + existing.label + '" from the dropdown?')) {
+    if (existing && await confirmAction('Remove "' + existing.label + '" from the dropdown?', 'Remove option')) {
       await save(() => client.from('job_options').delete().eq('id', existing.id).select('id').single());
     }
   };

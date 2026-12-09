@@ -112,5 +112,20 @@
     </section>
   </section>
 </main>
+<dialog id="actionDialog" aria-labelledby="dialogTitle">
+  <form id="dialogForm">
+    <h2 id="dialogTitle"></h2>
+    <div id="commentList"></div>
+    <div id="commentFields" hidden>
+      <label><span id="commentLabel">Comment</span><textarea id="commentBody" maxlength="1000" rows="3"></textarea></label>
+      <label>Visibility<select id="commentVisibility">
+        <option value="public">Public · Job participants and supervisory staff</option>
+        <option value="private">Private · Supervisors and admins only</option>
+      </select></label>
+    </div>
+    <p id="dialogError" role="alert"></p>
+    <div class="entry-actions"><button type="button" class="secondary" id="dialogCancel" autofocus>Close</button><button id="dialogSubmit"></button></div>
+  </form>
+</dialog>
 <script type="module" src="app.js"></script>
 </html>
