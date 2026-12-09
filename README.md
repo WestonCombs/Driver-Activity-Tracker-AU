@@ -1,51 +1,67 @@
-# Driver Activity Tracker Allied Universal
+# Driver Activity Tracker
 
-Upload the contents of this folder to the root of a GitHub repository. This is a static web app with a Supabase backend. The original offline demo is separate.
+The tracker is a static site backed by Supabase Auth and Postgres. It uses a Cloudflare Worker to send the visitor's public IP to Supabase over a trusted path. Supabase checks access on each protected request, including requests from sessions that were already signed in.
 
-## Connect Supabase
+## 1. Set up Supabase
 
-1. For a new Supabase project, run `supabase/setup.sql` once in its SQL Editor. Then run `supabase/operator-controls.sql` once. For an existing project that already ran setup, run only `supabase/operator-controls.sql` before deploying the updated frontend.
-2. In Authentication, disable public sign-ups and create staff users with email and password. Copy each user ID from Authentication → Users. Provision credentials privately outside this repository.
-3. Assign one role per account. Run the following in the SQL Editor, replacing each sample ID with a real user ID. Repeat for additional staff.
+- **Existing project:** If you already ran `supabase/setup.sql` and `supabase/operator-controls.sql`, run only `supabase/supervisor-admin.sql` in the Supabase SQL Editor. It converts existing `operations` staff entries to `supervisor` and preserves their logins, jobs, and dropdowns.
+- **New project:** Run `supabase/setup.sql`, `supabase/operator-controls.sql`, then `supabase/supervisor-admin.sql` in that order. Run each migration once.
+- In **Authentication**, disable public sign-ups and leave **Single session per user** off so shared staff accounts can sign in on multiple browsers. The revised app signs out only the current session.
+- In **Authentication → Users**, create the users below and copy their user IDs. Reuse the existing Supervisor, Driver, and Officer accounts where applicable. Keep the Admin credentials separate from the shared staff passwords.
+
+| Login | Value in `public.staff.role` | Access |
+| --- | --- | --- |
+| Officer | `post` | Service requests. Officers can share one login. |
+| Driver | `driver` | Claim requests and track driver activity. Drivers can share one login. |
+| Supervisor | `supervisor` | At a Glance, More Details, Excel export, dropdown management, and previews. |
+| Admin | `admin` | Supervisor features plus Audit Log, Block session, Ban IP, and Lift block. |
+
+Assign roles in the SQL Editor. Replace the placeholders with actual Auth user IDs and omit any row you already have. In an existing project with all three original accounts, you usually need only the Admin row.
 
 ```sql
 insert into public.staff (id, name, role) values
-  ('POST_USER_UUID', 'Post Staff', 'post'),
-  ('DRIVER_USER_UUID', 'Rover Driver', 'driver'),
-  ('OPERATIONS_USER_UUID', 'Operations Lead', 'operations');
+  ('OFFICER_USER_UUID', 'Shared Officer', 'post'),
+  ('DRIVER_USER_UUID', 'Shared Driver', 'driver'),
+  ('SUPERVISOR_USER_UUID', 'Your Supervisor Name', 'supervisor'),
+  ('ADMIN_USER_UUID', 'Your Admin Name', 'admin');
 ```
 
-4. Put your project URL and **publishable** key in `config.js`. These values are used by the browser. Never put a service-role key, secret key, database password, or staff credentials in the repository.
+## 2. Deploy the IP gateway
 
-## Host on Render
+1. Generate a random gateway secret locally with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Store it privately.
+2. Create a Cloudflare Worker and replace its starter code with `gateway/worker.js`. Add these settings under **Variables and Secrets**:
+   - `SUPABASE_URL` is the project URL, for example `https://your-project-ref.supabase.co`.
+   - `APP_ORIGIN` is the exact public origin of the Render site, for example `https://your-tracker.onrender.com`. Omit the trailing slash. For a Cloudflare custom domain, preserve the visitor IP settings.
+   - `GATEWAY_SECRET` is the random value from step 1. Set its type to **Secret**.
+3. In the Supabase SQL Editor, store the hash of the same value. Replace the placeholder before executing:
 
-1. Connect the GitHub repository to a new **Static Site** in Render.
-2. Leave Root Directory and Build Command blank. Set Publish Directory to `.`.
-3. Open the resulting HTTPS address. Staff use this same link on phones and computers. Their account determines which view they see.
+```sql
+insert into tracker_private.gateway (secret_hash)
+values (sha256(convert_to('PASTE_THE_GATEWAY_SECRET_HERE', 'UTF8')))
+on conflict (singleton) do update set secret_hash = excluded.secret_hash;
+```
 
-For a local check, serve this folder over HTTP with a local static server. Opening index.html directly as a file can prevent browser modules from loading.
+4. Deploy the Worker. In `config.js`, set `supabaseUrl` and `supabasePublishableKey` to the project's URL and publishable key, and set `trackerGatewayUrl` to the Worker's HTTPS URL. The Worker secret stays in server configuration.
 
-## Operator controls
+The new migration requires the gateway for tracker data. On an existing installation, coordinate the migration and frontend deploy in the same maintenance window so you can verify access immediately.
 
-An operator starts at **At a Glance**. Select **More Details** beneath the compact table to see activity totals, timestamps, and notes. **Home** returns to **At a Glance**. The top-right menu also opens **Manage dropdown options** and lets an operator preview the Officer or Driver screen. In a preview, the menu offers **Exit Officer Preview** or **Exit Driver Preview**, plus **Sign out**. The option editor manages shared driver actions, officer services, and locations. Existing jobs keep their original labels when options change.
+## 3. Deploy and verify
 
-The original dropdown choices remain available on databases that have only run `setup.sql`. Run `operator-controls.sql` to make those choices editable and enable job controls in operator previews.
+Render can continue hosting the frontend as a **Static Site**. Leave Root Directory and Build Command blank, and set Publish Directory to `.`. Deploy the updated frontend. All four roles use the same site URL.
 
-`operatorMultiUserControls` defaults to `true` in the migration. Because the frontend is static, this setting lives in Supabase, where the job functions can enforce it. Run this in the SQL Editor to make the previews read-only:
+- Sign in as Driver in two separate browser profiles or devices with the same credentials. Enter different names, start separate jobs, and verify each session can finish only its own job. Sign out of one profile and verify the other stays signed in. Tabs in the same browser profile share a Supabase session.
+- Sign in as Officer, enter a name, submit a request, change the name from the menu, and submit again. Verify the operator-facing activity records and Excel export show the names entered at creation time.
+- Sign in as Supervisor and check the landing page, More Details, Excel export, dropdown manager and Officer/Driver previews. Sign in as Admin and confirm those features plus Audit Log.
+- From an Admin session on a different public IP, block a test Driver session and verify the Driver loses tracker access. Lift the block, reload the Driver page, and verify access returns. Repeat with a temporary IP ban from a separate test network.
+
+The audit log associates the Supabase session IP with sign-in and records the public IP observed by the gateway for job and display-name changes. When Supabase has no session IP, the tracker uses the IP from the first successful tracker request. Sign-in audit entries appear once the browser reaches the tracker, and new job auditing starts after the migration. IP addresses stay in the Admin audit view and block list.
+
+An IP ban affects everyone using that public IP. The Admin UI rejects bans on the Admin's current IP or current session. Bans apply to tracker data and actions after authentication. A session block can leave that session's current job in progress. If the session is still valid, lifting the block allows the driver to finish the job.
+
+Supervisor and Admin previews share the existing job-controls setting. To make previews read-only, run this in Supabase SQL Editor:
 
 ```sql
 update public.app_settings set "operatorMultiUserControls" = false where singleton;
 ```
 
-Set it back to `true` to let operators submit requests in Officer view and start, claim, and finish jobs in Driver view. Jobs use the operator's own account. Operators can manage options with either setting.
-
-## Verify before staff use
-
-- Sign in as Post, submit an ADC2 request, and verify the building location appears. Post accounts can see their own requests.
-- On two separate driver sessions, try claiming the same request. One driver should succeed. Confirm that driver cannot start another job while busy.
-- Finish the request and verify the Post and Operations views update. The page checks for updates every five seconds while visible and refreshes on return.
-- Start and finish a driver activity, then check the compact table in At a Glance and the timestamps in More Details.
-- As an operator, add, rename, and remove options and verify the changes appear in both preview and staff sessions. Check both values of `operatorMultiUserControls` and verify that a fresh operator session starts at At a Glance.
-- Repeat with phones on cellular data and the Operations computer on its normal network.
-
-The app starts with an empty shared database. Test with sample requests before using it on shift.
+Set it back to `true` to allow creating, claiming, and finishing jobs from previews. Those actions use the signed-in Supervisor or Admin's assigned name.

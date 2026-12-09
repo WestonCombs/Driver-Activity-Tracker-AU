@@ -14,13 +14,14 @@
       <div class="menu-panel">
         <label id="previewLabel" hidden>Preview user
           <select id="previewUser">
-            <option value="operations">Operator</option>
             <option value="post">Officer</option>
             <option value="driver">Driver</option>
           </select>
         </label>
         <button type="button" id="glanceMenu" class="secondary" hidden>At a Glance</button>
         <button type="button" id="manageOptions" class="secondary" aria-controls="optionManager" hidden>Manage dropdown options</button>
+        <button type="button" id="auditMenu" class="secondary" hidden>Audit Log</button>
+        <button type="button" id="changeName" class="secondary" hidden>Change display name</button>
         <button type="button" id="exitPreview" class="secondary" hidden></button>
         <button type="button" id="logout" class="secondary">Sign out</button>
       </div>
@@ -33,10 +34,16 @@
     <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
     <button>Sign in</button>
   </form>
+  <form id="nameEditor" hidden>
+    <label>Display name<input name="displayName" maxlength="80" autocomplete="name" required></label>
+    <div class="editor-buttons">
+      <button>Save display name</button>
+      <button type="button" id="cancelName" class="secondary" hidden>Cancel</button>
+    </div>
+  </form>
   <section id="workspace" hidden>
     <p id="previewStatus" class="muted" hidden>Preview only. Job controls are disabled.</p>
     <section id="optionManager" hidden>
-      <p id="optionSetup" class="muted" hidden>Run supabase/operator-controls.sql in Supabase to edit the original dropdown options.</p>
       <form id="optionEditor">
         <label>Dropdown
           <select name="category">
@@ -64,9 +71,41 @@
       <label>Details / Notes (optional)<textarea name="notes" maxlength="500"></textarea></label>
       <button id="submitJob"></button>
     </form>
+    <button type="button" id="backToGlance" class="secondary" hidden>← Back to At a Glance</button>
+    <div id="activityFilters" class="toolbar activity-filters" hidden>
+      <label>Shift
+        <select id="activityShift">
+          <option value="morning">6 AM–2 PM</option>
+          <option value="afternoon">2 PM–10 PM</option>
+          <option value="overnight">10 PM–6 AM (next day)</option>
+          <option value="day">Show All for the Day</option>
+        </select>
+      </label>
+      <div>
+        <label for="activityDate">Date</label>
+        <div class="activity-date">
+          <button type="button" id="previousDate" class="secondary" aria-label="Previous date with records">←</button>
+          <input type="date" id="activityDate" required>
+          <button type="button" id="nextDate" class="secondary" aria-label="Next available date">→</button>
+        </div>
+      </div>
+    </div>
     <button type="button" id="exportExcel" class="secondary" hidden>Export to Excel</button>
     <div id="records"></div>
-    <button type="button" id="moreDetails" hidden>More Details</button>
+    <button type="button" id="moreDetails" hidden>View More Details for Current Selection</button>
+    <section id="auditPanel" hidden>
+      <form id="blockEditor" hidden>
+        <h3 id="blockTitle"></h3>
+        <label>Reason<textarea name="reason" maxlength="500" required></textarea></label>
+        <label>Expires (optional, local time)<input type="datetime-local" name="expires"></label>
+        <div class="editor-buttons">
+          <button id="submitBlock">Save block</button>
+          <button type="button" id="cancelBlock" class="secondary">Cancel</button>
+        </div>
+      </form>
+      <div id="auditRecords"></div>
+      <div id="activeBlocks"></div>
+    </section>
   </section>
 </main>
 <script type="module" src="app.js"></script>

@@ -1,26 +1,13 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
-import { supabaseUrl, supabasePublishableKey } from './config.js';
+import { supabaseUrl, supabasePublishableKey, trackerGatewayUrl } from './config.js';
 
-const views = { post: 'Officer', driver: 'Driver', operations: 'Operator' };
+const views = { post: 'Officer', driver: 'Driver', supervisor: 'Supervisor', admin: 'Admin' };
 const screens = { post: 'Service Requests', driver: 'Driver Activity', glance: 'At a Glance',
-  details: 'More Details', options: 'Manage dropdown options' };
+  details: 'More Details', options: 'Manage dropdown options', audit: 'Audit Log' };
 const statuses = { Pending: 'pending', 'In progress': 'in-progress', Complete: 'complete' };
 const activityColumns = ['ID', 'Type', 'Requested by', 'Location', 'Service / Action',
   'Assigned to', 'Status', 'Requested / Started', 'Claimed', 'Completed', 'Duration', 'Notes'];
 const newestFirst = (a, b) => new Date(b.created_at) - new Date(a.created_at) || b.id - a.id;
-const originalOptions = [
-  ...['Relief at a post', 'Taking a break', 'Traveling to offsite location', 'Traveling to get gas',
-    'Reporting an observation', 'Reporting an incident', 'Other'].map((label, index) =>
-    ({ category: 'action', label, requires_location: index === 0 })),
-  ...['Break relief', 'Restroom relief', 'Supply delivery', 'Supervisor assistance',
-    'Incident assistance', 'Other'].map(label => ({ category: 'service', label })),
-  ...['Paulding South 1', 'Paulding South 2', 'Tillman 1', 'Tillman 2', 'Paulding North',
-    'ACR1', 'ACR2'].map(label => ({ category: 'location', label })),
-  { category: 'location', label: 'ADC2 POST',
-    buildings: ['SSNR', 'Sec Storage', 'Se', 'Sw', 'Ne', 'Nw', 'Firewatch', 'Building rover'] },
-  { category: 'location', label: 'ADC3 POST',
-    buildings: ['SSNR', 'Sec Storage', 'Se', 'Sw', 'Ne', 'Firewatch', 'Building rover'] }
-];
 const get = id => document.getElementById(id);
 const entry = get('entry');
 const { title, location, building, notes } = Object.fromEntries(
@@ -30,20 +17,70 @@ const say = message => { get('notice').textContent = message; };
 const format = value => value ? new Date(value).toLocaleString() : '—';
 const where = job => [job.location, job.building].filter(Boolean).join(' / ');
 const duration = job => Math.floor((new Date(job.completed_at) - new Date(job.claimed_at || job.created_at)) / 60000) + ' min';
+const time = value => value ? new Date(value).toLocaleTimeString('en-US',
+  {hour: 'numeric', minute: '2-digit', second: '2-digit'}).replace(/\s/g, '') : '—';
+const shifts = {morning: [6, 14], afternoon: [14, 22], overnight: [22, 30], day: [0, 24]};
+const activityPageSize = 30;
+const expandedJobs = new Set();
+let activitySelection, glanceSelection;
+
+function dateKey(date) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map(part => String(part).padStart(2, '0')).join('-');
+}
+
+function dateAt(date, hour = 0) {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(year, month - 1, day, hour);
+}
+
+function currentSelection(now = new Date()) {
+  const hour = now.getHours();
+  const date = dateKey(now);
+  if (hour < 6) {
+    const previous = dateAt(date);
+    previous.setDate(previous.getDate() - 1);
+    return {date: dateKey(previous), shift: 'overnight'};
+  }
+  return {date, shift: hour < 14 ? 'morning' : hour < 22 ? 'afternoon' : 'overnight'};
+}
+
+function activityQuery(query, selection) {
+  const [start, end] = shifts[selection.shift];
+  return query.gte('created_at', dateAt(selection.date, start).toISOString())
+    .lt('created_at', dateAt(selection.date, end).toISOString());
+}
+
+function selectActivity(selection) {
+  activitySelection = selection;
+  get('activityDate').value = selection.date;
+  get('activityShift').value = selection.shift;
+  get('previousDate').disabled = get('nextDate').disabled = true;
+  expandedJobs.clear();
+  page = 0;
+  previousRows = '';
+  get('records').replaceChildren();
+}
 let client, profile, busy = false, generation = 0, previousRows = '';
 let viewRole, screen, catalog = [], catalogKey = '', operatorMultiUserControls = false;
 let catalogState;
+let nameReturnScreen;
+let auditPage = 0;
+let selectedBlock;
+let loadedSessionId;
 const accountMenu = get('accountMenu');
 const menuButton = accountMenu.querySelector('summary');
 const optionManager = get('optionManager');
 const previewUser = get('previewUser');
 const editor = get('optionEditor');
+const nameEditor = get('nameEditor');
 const exportButton = get('exportExcel');
 const fields = editor.elements;
 const choicesFor = category => catalog.filter(option => option.category === category);
+const elevated = () => profile?.role === 'supervisor' || profile?.role === 'admin';
+const ownDriver = job => job.driver_session ? job.driver_session === profile.session_id : job.driver === profile.id;
 const canWork = () => Boolean(profile && viewRole !== 'operations' &&
-  (catalogState === 'shared' || catalogState === 'legacy') &&
-  (profile.role !== 'operations' || operatorMultiUserControls));
+  catalogState === 'shared' && (!elevated() || operatorMultiUserControls));
 
 function node(tag, text, className) {
   const el = document.createElement(tag);
@@ -99,26 +136,38 @@ function syncEditorOptions(reset = false) {
   if (reset || fields.option.value !== previous) syncEditorFields();
 }
 
-async function showView(role, nextScreen = role === 'operations' ? 'glance' : role) {
+async function showView(role, nextScreen = role === 'operations' ? 'glance' : role, selection = currentSelection()) {
   viewRole = role;
   screen = nextScreen;
   ++generation;
   previousRows = '';
   page = 0;
   previewUser.value = role;
-  const preview = profile.role === 'operations' && role !== 'operations';
+  const preview = elevated() && role !== 'operations';
   const operator = role === 'operations';
-  get('roleLabel').textContent = '[' + (preview ? 'previewing ' : '') + views[role] + ']';
+  get('roleLabel').textContent = '[' + (preview ? 'previewing ' : '') + views[operator ? profile.role : role] + ']';
   get('roleLabel').hidden = false;
+  get('workspace').hidden = false;
   get('screen').textContent = screens[screen];
   get('home').hidden = !operator;
   get('exitPreview').textContent = preview ? 'Exit ' + views[role] + ' Preview' : '';
   get('exitPreview').hidden = !preview;
   for (const id of ['previewLabel', 'glanceMenu', 'manageOptions']) get(id).hidden = !operator;
+  get('changeName').hidden = elevated();
+  get('auditMenu').hidden = !operator || profile.role !== 'admin';
+  get('auditPanel').hidden = screen !== 'audit';
+  get('blockEditor').hidden = true;
+  auditPage = 0;
   get('active').replaceChildren();
   get('records').replaceChildren();
   optionManager.hidden = screen !== 'options';
   get('moreDetails').hidden = screen !== 'glance';
+  get('backToGlance').hidden = screen !== 'details';
+  get('activityFilters').hidden = screen !== 'glance' && screen !== 'details';
+  if (!get('activityFilters').hidden) {
+    get('activityDate').max = dateKey(new Date());
+    selectActivity(selection);
+  }
   exportButton.hidden = screen !== 'details';
   entry.hidden = operator;
   entry.reset();
@@ -127,14 +176,14 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   get('titleLabel').textContent = post ? 'Service needed' : 'Action';
   get('submitJob').textContent = post ? 'Send request' : 'Start activity';
   get('submitJob').disabled = true;
-  get('previewStatus').hidden = profile.role !== 'operations' || role === 'operations' || operatorMultiUserControls;
+  get('previewStatus').hidden = !preview || operatorMultiUserControls;
   if (role !== 'operations') syncEntryOptions();
   else if (screen === 'options' && catalogState === 'shared') syncEditorOptions(true);
   await refresh();
 }
 
-function badge(job) {
-  return node('span', job.status, 'tag ' + job.status.toLowerCase().replace(' ', '-'));
+function badge(job, label = job.status) {
+  return node('span', label, 'tag ' + job.status.toLowerCase().replace(' ', '-'));
 }
 
 function details(job) {
@@ -173,21 +222,53 @@ function activityTable(labels, className) {
   return table;
 }
 
-function sheet(jobs, historyPage, hasNext) {
-  const table = activityTable(['Service / Location', 'Driver', 'Status'], 'compact-table');
+function sheet(jobs, hasNext) {
+  const table = activityTable(['', 'Time Created', 'Details', 'Driver', 'Status'], 'compact-table');
+  table.tHead.rows[0].cells[0].setAttribute('aria-label', 'Event details');
   const body = table.createTBody();
   for (const job of jobs) {
     const row = body.insertRow();
+    const toggle = node('button', '', 'secondary row-toggle');
+    toggle.type = 'button';
+    row.insertCell().append(toggle);
+    row.insertCell().textContent = time(job.created_at);
     const service = row.insertCell();
     service.append(node('strong', job.title));
-    if (where(job)) service.append(node('small', where(job)));
+    const name = job.kind === 'request' ? job.requester : job.driver_name || job.requester;
+    service.append(node('small', [where(job), name && '(' + name + ')'].filter(Boolean).join(' ')));
     row.insertCell().textContent = job.driver_name || 'Unassigned';
-    row.insertCell().append(badge(job));
+    row.insertCell().append(badge(job, job.status + ' - ' +
+      time(job.completed_at || job.claimed_at || job.created_at)));
+    const expanded = body.insertRow();
+    expanded.id = 'event-details-' + job.id;
+    const cell = expanded.insertCell();
+    cell.colSpan = table.tHead.rows[0].cells.length;
+    const fields = node('dl', '', 'event-fields');
+    activityValues(job).forEach((value, index) => {
+      const field = node('div');
+      field.append(node('dt', activityColumns[index]), node('dd', value));
+      fields.append(field);
+    });
+    cell.append(fields);
+    const updateToggle = () => {
+      const open = expandedJobs.has(job.id);
+      expanded.hidden = !open;
+      toggle.textContent = open ? '▼' : '▶';
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.setAttribute('aria-label', (open ? 'Hide' : 'Show') + ' details for ' + job.title);
+    };
+    toggle.setAttribute('aria-controls', expanded.id);
+    toggle.onclick = () => {
+      if (expandedJobs.has(job.id)) expandedJobs.delete(job.id);
+      else expandedJobs.add(job.id);
+      updateToggle();
+    };
+    updateToggle();
   }
   const wrap = node('div', '', 'sheet');
   wrap.append(table);
-  if (!jobs.length) wrap.append(node('p', 'No records on this page.'));
-  appendPaging(wrap, historyPage, hasNext);
+  if (!jobs.length) wrap.append(node('p', 'No activity for this selection.'));
+  appendPaging(wrap, page, hasNext);
   return wrap;
 }
 
@@ -218,7 +299,7 @@ function activityValues(job) {
 
 function detailedSheet(jobs, counts, hasNext) {
   const wrap = node('section', '', 'sheet');
-  wrap.append(node('h2', 'All activity'));
+  wrap.append(node('h2', 'Activity for current selection'));
   const totals = node('div', '', 'activity-totals');
   for (const [status, count] of Object.entries(counts)) {
     const card = node('div', '', 'activity-total activity-row-' + statuses[status]);
@@ -230,7 +311,7 @@ function detailedSheet(jobs, counts, hasNext) {
   const scroll = node('div', '', 'activity-scroll');
   scroll.tabIndex = 0;
   scroll.setAttribute('role', 'region');
-  scroll.setAttribute('aria-label', 'All activity records');
+  scroll.setAttribute('aria-label', 'Activity records for current selection');
   const body = table.createTBody();
   for (const job of [...jobs].sort(newestFirst)) {
     const row = body.insertRow();
@@ -241,13 +322,13 @@ function detailedSheet(jobs, counts, hasNext) {
   }
   scroll.append(table);
   wrap.append(scroll);
-  if (!jobs.length) wrap.append(node('p', 'No activity yet.'));
+  if (!jobs.length) wrap.append(node('p', 'No activity for this selection.'));
   appendPaging(wrap, page, hasNext);
   return wrap;
 }
 
 async function exportActivity() {
-  if (profile?.role !== 'operations' || screen !== 'details' || exportButton.disabled) return;
+  if (!elevated() || screen !== 'details' || exportButton.disabled) return;
   const person = profile;
   const stillViewing = () => profile === person && screen === 'details';
   exportButton.disabled = true;
@@ -281,50 +362,232 @@ async function exportActivity() {
   }
 }
 
+function auditTable(title, columns, rows) {
+  const section = node('section', '', 'sheet');
+  section.append(node('h2', title));
+  if (!rows.length) {
+    section.append(node('p', 'No records.'));
+    return section;
+  }
+  const scroll = node('div', '', 'activity-scroll');
+  scroll.tabIndex = 0;
+  scroll.setAttribute('role', 'region');
+  scroll.setAttribute('aria-label', title);
+  const table = activityTable(columns, 'activity-table');
+  const body = table.createTBody();
+  for (const values of rows) {
+    const row = body.insertRow();
+    for (const value of values) row.insertCell().append(value);
+  }
+  scroll.append(table);
+  section.append(scroll);
+  return section;
+}
+
+function chooseBlock(event, kind) {
+  selectedBlock = {event, kind};
+  const form = get('blockEditor');
+  form.reset();
+  get('blockTitle').textContent = kind === 'ip' ? 'Ban IP ' + event.ip : 'Block session ' + event.session_id;
+  form.hidden = false;
+  form.elements.reason.focus();
+}
+
+async function refreshAudit(current) {
+  if (profile?.role !== 'admin') return;
+  const [events, blocks] = await Promise.all([
+    client.from('tracker_audit').select('*').order('id', {ascending: false}).range(auditPage * 50, auditPage * 50 + 50),
+    client.from('tracker_blocks').select('*').is('lifted_at', null)
+      .or('expires_at.is.null,expires_at.gt.' + new Date().toISOString()).order('id', {ascending: false})
+  ]);
+  if (generation !== current) return;
+  if (events.error || blocks.error) {
+    say('Could not load the audit log or active blocks.');
+    return;
+  }
+  const key = JSON.stringify([auditPage, events.data, blocks.data]);
+  if (key === previousRows) return;
+  previousRows = key;
+  const rows = events.data.slice(0, 50).map(event => {
+    const actions = node('div', '', 'editor-buttons');
+    if (event.session_id !== profile.session_id) {
+      const block = node('button', 'Block session', 'secondary');
+      block.onclick = () => chooseBlock(event, 'session');
+      actions.append(block);
+    }
+    if (event.ip) {
+      const ban = node('button', 'Ban IP', 'secondary');
+      ban.onclick = () => chooseBlock(event, 'ip');
+      actions.append(ban);
+    }
+    return [format(event.occurred_at), event.action, views[event.role], event.display_name || '—',
+      event.session_id, event.ip || '—', String(event.job_id ?? '—'), event.detail || '—', actions];
+  });
+  const audit = auditTable('Recent events',
+    ['Time', 'Action', 'Role', 'Display name', 'Session', 'IP', 'Job ID', 'Detail', 'Actions'], rows);
+  const paging = node('div', '', 'toolbar');
+  if (auditPage > 0) {
+    const newer = node('button', 'Newer events', 'secondary');
+    newer.onclick = () => { auditPage--; refresh(); };
+    paging.append(newer);
+  }
+  if (events.data.length > 50) {
+    const older = node('button', 'Older events', 'secondary');
+    older.onclick = () => { auditPage++; refresh(); };
+    paging.append(older);
+  }
+  if (paging.childElementCount) audit.append(paging);
+  get('auditRecords').replaceChildren(audit);
+  get('activeBlocks').replaceChildren(auditTable('Active blocks', ['Target', 'Type', 'Reason', 'Created', 'Expires', 'Action'],
+    blocks.data.map(block => {
+      const lift = node('button', 'Lift block', 'secondary');
+      lift.onclick = () => {
+        if (screen === 'audit' && profile?.role === 'admin' && window.confirm('Lift this block?')) {
+          save(() => client.rpc('tracker_lift_block', {p_id: block.id}));
+        }
+      };
+      return [block.ip || block.session_id, block.ip ? 'IP' : 'Session', block.reason,
+        format(block.created_at), block.expires_at ? format(block.expires_at) : 'Never', lift];
+    })));
+}
+
 let page = 0;
 function jobsForView(query) {
-  if (viewRole === 'post') return query.eq('creator', profile.id);
-  if (viewRole === 'driver') return query.or('driver.eq.' + profile.id + ',status.eq.Pending');
+  if (viewRole === 'post') return query.or('creator_session.eq.' + profile.session_id + ',and(creator_session.is.null,creator.eq.' + profile.id + ')');
+  if (viewRole === 'driver') return query.or('driver_session.eq.' + profile.session_id + ',and(driver_session.is.null,driver.eq.' + profile.id + '),status.eq.Pending');
   return query;
 }
 
+async function refreshActivity(current) {
+  const selection = activitySelection;
+  const detailed = screen === 'details';
+  const today = dateKey(new Date());
+  const start = dateAt(selection.date);
+  const tomorrow = dateAt(selection.date, 24);
+  const [records, earlier, later, ...totals] = await Promise.all([
+    activityQuery(client.from('jobs').select('*'), selection)
+      .order('created_at', {ascending: false}).order('id', {ascending: false})
+      .range(page * activityPageSize, (page + 1) * activityPageSize),
+    client.from('jobs').select('created_at').lt('created_at', start.toISOString())
+      .order('created_at', {ascending: false}).limit(1),
+    selection.date < today
+      ? client.from('jobs').select('created_at').gte('created_at', tomorrow.toISOString())
+        .lt('created_at', dateAt(today, 24).toISOString()).order('created_at').limit(1)
+      : {data: []},
+    ...(detailed ? Object.keys(statuses).map(status =>
+      activityQuery(client.from('jobs').select('id', {count: 'exact', head: true}), selection)
+        .eq('status', status)) : [])
+  ]);
+  if (generation !== current) return;
+  if ([records, earlier, later, ...totals].some(result => result.error)) {
+    say('Could not refresh activity. Check your connection.');
+    return;
+  }
+  const previous = earlier.data[0] && dateKey(new Date(earlier.data[0].created_at));
+  const next = selection.date < today && (later.data[0] ? dateKey(new Date(later.data[0].created_at)) : today);
+  get('activityDate').max = today;
+  for (const [id, date] of [['previousDate', previous], ['nextDate', next]]) {
+    const button = get(id);
+    button.disabled = !date;
+    button.onclick = () => changeActivity({...selection, date});
+  }
+  const counts = detailed
+    ? Object.fromEntries(Object.keys(statuses).map((status, index) => [status, totals[index].count]))
+    : null;
+  const key = JSON.stringify([page, records.data, counts]);
+  if (key === previousRows) return;
+  previousRows = key;
+  const jobs = records.data.slice(0, activityPageSize);
+  const hasNext = records.data.length > activityPageSize;
+  get('records').replaceChildren(detailed ? detailedSheet(jobs, counts, hasNext) : sheet(jobs, hasNext));
+}
+
+function changeActivity(selection) {
+  say('');
+  selectActivity(selection);
+  refresh();
+}
+
+async function chooseActivityDate(event) {
+  const input = event.currentTarget;
+  const date = input.value;
+  const selection = activitySelection;
+  const today = dateKey(new Date());
+  if (date === selection.date) return;
+  if (date === today) {
+    changeActivity({...selection, date});
+    return;
+  }
+  if (!date || !input.validity.valid || date > today) {
+    input.value = selection.date;
+    say('Choose today or an earlier date with activity.');
+    return;
+  }
+  const {data, error} = await activityQuery(client.from('jobs').select('id'), {date, shift: 'day'}).limit(1);
+  if (activitySelection !== selection || input.value !== date || get('activityFilters').hidden) return;
+  if (error || !data.length) {
+    input.value = selection.date;
+    say(error ? 'Could not check this date. Try again.' : 'No activity on that date. Choose another date.');
+    return;
+  }
+  changeActivity({...selection, date});
+}
+
 async function refresh() {
-  if (!profile) return;
+  if (!profile || !viewRole || !screen) return;
   const current = ++generation;
   const currentProfile = profile;
-  const detailed = screen === 'details';
+  const access = await client.rpc('staff_role');
+  if (generation !== current || profile !== currentProfile) return;
+  if (access.error) {
+    say('Could not verify tracker access. Check your connection.');
+    return;
+  }
+  if (access.data !== profile.role) {
+    viewRole = null;
+    get('workspace').hidden = true;
+    get('home').hidden = true;
+    for (const id of ['previewLabel', 'glanceMenu', 'manageOptions', 'exitPreview', 'auditMenu', 'changeName']) get(id).hidden = true;
+    get('screen').textContent = 'Tracker access unavailable';
+    say('Your session can no longer access the tracker. Sign out or contact an administrator.');
+    return;
+  }
+  if (screen === 'audit') {
+    await refreshAudit(current);
+    return;
+  }
+  if (screen === 'glance' || screen === 'details') {
+    await refreshActivity(current);
+    return;
+  }
   const managing = screen === 'options';
-  const [open, finished, available, controls, pending, inProgress] = await Promise.all([
+  const [open, finished, available, controls] = await Promise.all([
     managing ? null : jobsForView(client.from('jobs').select('*')).neq('status','Complete').order('created_at'),
-    managing ? null : jobsForView(client.from('jobs').select('*', detailed ? {count: 'exact'} : {}))
+    managing ? null : jobsForView(client.from('jobs').select('*'))
       .eq('status','Complete').order('id',{ascending:false}).range(page * 30, page * 30 + 30),
     client.from('job_options').select('id,category,label,requires_location,buildings').order('id'),
-    profile.role === 'operations' ? client.rpc('operator_controls_enabled') : { data: false },
-    detailed ? client.from('jobs').select('id', {count: 'exact', head: true}).eq('status', 'Pending') : null,
-    detailed ? client.from('jobs').select('id', {count: 'exact', head: true}).eq('status', 'In progress') : null
+    elevated() ? client.rpc('operator_controls_enabled') : { data: false }
   ]);
   if (generation !== current || profile !== currentProfile) return;
-  const legacy = ['PGRST205', '42P01'].includes(available.error?.code);
-  if (!available.error || legacy) {
-    catalogState = legacy ? 'legacy' : 'shared';
-    editor.hidden = legacy;
-    get('optionSetup').hidden = !legacy;
-    const availableOptions = legacy ? originalOptions : available.data;
+  if (!available.error) {
+    catalogState = 'shared';
+    editor.hidden = false;
+    const availableOptions = available.data;
     const nextCatalog = JSON.stringify(availableOptions);
     if (nextCatalog !== catalogKey) {
       catalog = availableOptions;
       catalogKey = nextCatalog;
       if (viewRole !== 'operations') syncEntryOptions();
-      else if (!legacy) syncEditorOptions();
+      else syncEditorOptions();
     }
   } else {
     say('Could not load dropdown options.');
   }
   operatorMultiUserControls = catalogState === 'shared' && controls.data === true;
-  get('previewStatus').hidden = profile.role !== 'operations' || viewRole === 'operations' || operatorMultiUserControls;
+  get('previewStatus').hidden = !elevated() || viewRole === 'operations' || operatorMultiUserControls;
   if (catalogState === 'shared' && controls.error) say('Could not load preview settings.');
   if (managing) return;
-  if (open.error || finished.error || pending?.error || inProgress?.error) {
+  if (open.error || finished.error) {
     if (!canWork()) {
       get('submitJob').disabled = true;
       for (const button of get('active').querySelectorAll('button')) button.disabled = true;
@@ -335,19 +598,13 @@ async function refresh() {
     return;
   }
   const jobs = [...open.data, ...finished.data.slice(0,30)];
-  const counts = detailed ? { Pending: pending.count, 'In progress': inProgress.count, Complete: finished.count } : null;
-  const key = JSON.stringify([page, jobs, finished.data.length, canWork(), counts]);
+  const key = JSON.stringify([page, jobs, finished.data.length, canWork()]);
   if (key === previousRows) return;
   previousRows = key;
   const records = get('records');
   const active = get('active');
   active.replaceChildren();
-  if (viewRole === 'operations') {
-    const hasNext = finished.data.length > 30;
-    records.replaceChildren(detailed ? detailedSheet(jobs, counts, hasNext) : sheet(jobs, page, hasNext));
-    return;
-  }
-  const mine = viewRole === 'driver' && jobs.find(job => job.status === 'In progress' && job.driver === profile.id);
+  const mine = viewRole === 'driver' && jobs.find(job => job.status === 'In progress' && ownDriver(job));
   get('submitJob').disabled = !canWork() || Boolean(mine);
   if (mine) active.append(item(mine, 'Mark finished', () => {
     if (window.confirm('Are you sure you want to finish this item?')) mutate('finish_job', {p_id: mine.id});
@@ -377,11 +634,39 @@ function mutate(name, args) {
   return save(() => client.rpc(name, args));
 }
 
+function editName(initial) {
+  accountMenu.open = false;
+  nameReturnScreen = screen;
+  ++generation;
+  screen = null;
+  get('workspace').hidden = true;
+  get('screen').textContent = initial ? 'Set display name' : 'Change display name';
+  get('cancelName').hidden = initial;
+  get('changeName').hidden = true;
+  nameEditor.elements.displayName.value = profile.name ?? '';
+  nameEditor.hidden = false;
+  nameEditor.elements.displayName.focus();
+}
+
+function openStaffView() {
+  nameEditor.hidden = true;
+  return showView(elevated() ? 'operations' : profile.role, nameReturnScreen ?? undefined);
+}
+
+function sessionId(session) {
+  const payload = session?.access_token?.split('.')[1];
+  if (!payload) return null;
+  try { return JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))).session_id; }
+  catch { return null; }
+}
+
 async function showSession(session) {
   const current = ++generation;
+  loadedSessionId = sessionId(session);
   profile = null;
   viewRole = null;
   screen = null;
+  nameReturnScreen = null;
   catalog = [];
   catalogKey = '';
   catalogState = undefined;
@@ -392,21 +677,21 @@ async function showSession(session) {
   get('login').hidden = Boolean(session);
   accountMenu.hidden = !session;
   accountMenu.open = false;
-  for (const id of ['home', 'previewLabel', 'glanceMenu', 'manageOptions', 'exitPreview', 'moreDetails', 'roleLabel']) get(id).hidden = true;
+  for (const id of ['home', 'previewLabel', 'glanceMenu', 'manageOptions', 'auditMenu', 'changeName',
+    'exitPreview', 'moreDetails', 'roleLabel', 'auditPanel']) get(id).hidden = true;
+  nameEditor.hidden = true;
   exportButton.hidden = true;
   get('previewStatus').hidden = true;
   optionManager.hidden = true;
   editor.hidden = true;
-  get('optionSetup').hidden = true;
   get('screen').textContent = 'Staff sign-in';
   entry.reset();
   if (!session) return;
-  get('workspace').hidden = false;
   get('screen').textContent = 'Checking account…';
   entry.hidden = true;
   get('active').replaceChildren();
   get('records').replaceChildren();
-  const {data, error} = await client.from('staff').select('id,name,role').eq('id',session.user.id).maybeSingle();
+  const {data, error} = await client.rpc('tracker_session');
   if (current !== generation) return;
   if (error || !data) {
     get('screen').textContent = 'Staff access unavailable';
@@ -415,13 +700,28 @@ async function showSession(session) {
   }
   profile = data;
   say('');
-  await showView(profile.role);
+  if (!profile.name && !elevated()) {
+    get('roleLabel').textContent = '[' + views[profile.role] + ']';
+    get('roleLabel').hidden = false;
+    editName(true);
+    return;
+  }
+  await openStaffView();
 }
 
-if (!supabaseUrl || !supabasePublishableKey) {
-  say('Setup required. Add your Supabase project URL and publishable key in config.js.');
+if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
+  say('Setup required. Add your Supabase project URL, publishable key, and tracker gateway URL in config.js.');
 } else {
-  client = createClient(supabaseUrl, supabasePublishableKey);
+  const supabaseOrigin = new URL(supabaseUrl).origin;
+  client = createClient(supabaseUrl, supabasePublishableKey, {
+    global: {fetch: (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.origin === supabaseOrigin && url.pathname.startsWith('/rest/v1/')) {
+        return fetch(new URL(url.pathname + url.search, trackerGatewayUrl), init);
+      }
+      return fetch(input, init);
+    }}
+  });
   get('login').onsubmit = async event => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -432,25 +732,66 @@ if (!supabaseUrl || !supabasePublishableKey) {
   };
   get('logout').onclick = async () => {
     accountMenu.open = false;
-    const {error} = await client.auth.signOut();
+    const {error} = await client.auth.signOut({scope: 'local'});
     say(error ? error.message : 'Signed out.');
   };
   previewUser.onchange = () => {
-    if (profile?.role !== 'operations' || !Object.hasOwn(views, previewUser.value)) return;
+    if (!elevated() || !['post', 'driver'].includes(previewUser.value)) return;
     accountMenu.open = false;
     showView(previewUser.value);
     get('screen').focus();
   };
-  const navigate = nextScreen => {
-    if (profile?.role !== 'operations') return;
+  const navigate = (nextScreen, selection) => {
+    if (!elevated() || (nextScreen === 'audit' && profile.role !== 'admin')) return;
     accountMenu.open = false;
-    showView('operations', nextScreen);
+    showView('operations', nextScreen, selection);
     get('screen').focus();
   };
   get('home').onclick = get('glanceMenu').onclick = get('exitPreview').onclick = () => navigate('glance');
-  get('moreDetails').onclick = () => navigate('details');
+  get('moreDetails').onclick = () => {
+    glanceSelection = activitySelection;
+    navigate('details', glanceSelection);
+  };
+  get('backToGlance').onclick = () => navigate('glance', glanceSelection);
+  get('activityShift').onchange = event => changeActivity({...activitySelection, shift: event.target.value});
+  get('activityDate').onchange = chooseActivityDate;
+  get('activityDate').onclick = event => event.currentTarget.showPicker?.();
   exportButton.onclick = exportActivity;
   get('manageOptions').onclick = () => navigate('options');
+  get('auditMenu').onclick = () => navigate('audit');
+  get('changeName').onclick = () => { if (!elevated() && profile && screen) editName(false); };
+  get('cancelName').onclick = () => { if (profile?.name) openStaffView(); };
+  nameEditor.onsubmit = async event => {
+    event.preventDefault();
+    const name = nameEditor.elements.displayName.value.trim();
+    if (!name) { say('Enter a display name.'); return; }
+    if (!profile || elevated() || busy) return;
+    const person = profile;
+    busy = true;
+    try {
+      const {data, error} = await client.rpc('tracker_session', {p_name: name});
+      if (profile !== person) return;
+      if (error) { say(error.message); return; }
+      profile = data;
+      say('');
+      await openStaffView();
+    } finally { busy = false; }
+  };
+  get('cancelBlock').onclick = () => { get('blockEditor').hidden = true; selectedBlock = null; };
+  get('blockEditor').onsubmit = async event => {
+    event.preventDefault();
+    if (profile?.role !== 'admin' || screen !== 'audit' || !selectedBlock || busy) return;
+    const form = event.currentTarget;
+    const reason = form.elements.reason.value.trim();
+    if (!reason) { say('Enter a reason for the block.'); return; }
+    const expires = form.elements.expires.value;
+    const selection = selectedBlock;
+    const saved = await save(() => client.rpc('tracker_add_block', {
+      p_event: selection.event.id, p_kind: selection.kind, p_reason: reason,
+      p_expires: expires ? new Date(expires).toISOString() : null
+    }));
+    if (saved && selectedBlock === selection) get('cancelBlock').click();
+  };
   document.addEventListener('click', event => {
     if (accountMenu.open && !accountMenu.contains(event.target)) accountMenu.open = false;
   });
@@ -464,7 +805,7 @@ if (!supabaseUrl || !supabasePublishableKey) {
   fields.option.onchange = syncEditorFields;
   editor.onsubmit = async event => {
     event.preventDefault();
-    if (profile?.role !== 'operations' || viewRole !== 'operations' || catalogState !== 'shared') return;
+    if (!elevated() || screen !== 'options' || catalogState !== 'shared') return;
     const existing = selectedOption();
     const category = fields.category.value;
     const label = fields.label.value.trim();
@@ -484,7 +825,7 @@ if (!supabaseUrl || !supabasePublishableKey) {
       fields.option.value === (existing ? String(existing.id) : '')) syncEditorFields();
   };
   get('removeOption').onclick = async () => {
-    if (profile?.role !== 'operations' || viewRole !== 'operations' || catalogState !== 'shared') return;
+    if (!elevated() || screen !== 'options' || catalogState !== 'shared') return;
     const existing = selectedOption();
     if (existing && window.confirm('Remove "' + existing.label + '" from the dropdown?')) {
       await save(() => client.from('job_options').delete().eq('id', existing.id).select('id').single());
@@ -502,7 +843,7 @@ if (!supabaseUrl || !supabasePublishableKey) {
     if (get('submitJob').disabled) return;
     const saved = await mutate('create_job', {
       p_title: title.value, p_location: location.value, p_building: building.value,
-      p_notes: notes.value.trim(), ...(catalogState === 'shared' ? {p_view: role} : {})
+      p_notes: notes.value.trim(), p_view: role
     });
     if (saved && profile === person && viewRole === role) {
       entry.reset();
@@ -511,7 +852,7 @@ if (!supabaseUrl || !supabasePublishableKey) {
   };
   client.auth.onAuthStateChange((event, session) => {
     if (['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT'].includes(event)) setTimeout(() => {
-      if (event !== 'SIGNED_IN' || profile?.id !== session?.user.id) showSession(session);
+      if (event !== 'SIGNED_IN' || !loadedSessionId || loadedSessionId !== sessionId(session)) showSession(session);
     }, 0);
   });
   setInterval(() => { if (!document.hidden && !busy) refresh(); }, 5000);

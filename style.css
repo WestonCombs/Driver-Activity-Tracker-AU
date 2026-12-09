@@ -36,8 +36,17 @@ button:disabled { opacity: .6; cursor: default; }
 .muted { color: #575164; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 th, td { text-align: left; vertical-align: top; padding: 9px 5px; border-bottom: 1px solid #ddd4e6; overflow-wrap: anywhere; }
-.compact-table th:first-child { width: 48%; }
+.compact-table th:first-child { width: 48px; }
+.compact-table th:nth-child(3) { width: 34%; }
 .compact-table small { margin-top: 4px; }
+.row-toggle { width: 40px; padding: 4px; }
+.event-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0; padding: 12px; background: #f4eff9; }
+.event-fields dt { font-weight: 650; }
+.event-fields dd { margin: 4px 0 0; white-space: pre-wrap; }
+.activity-filters { justify-content: flex-start; align-items: flex-end; flex-wrap: wrap; }
+.activity-filters label { margin: 0; }
+.activity-date { display: flex; gap: 4px; align-items: flex-end; }
+#backToGlance { margin-bottom: 12px; }
 .sheet > .toolbar { justify-content: flex-start; margin: 12px 0 0; }
 .sheet > h2 { margin: 0 0 12px; }
 #exportExcel { margin-bottom: 12px; }
@@ -48,6 +57,8 @@ th, td { text-align: left; vertical-align: top; padding: 9px 5px; border-bottom:
 .activity-table { min-width: 1050px; table-layout: auto; }
 .activity-table th { position: sticky; top: 0; background: #f4eff9; }
 .activity-table th, .activity-table td { padding: 8px; }
+#auditPanel .activity-table { min-width: 1120px; }
+#auditPanel .editor-buttons button { white-space: nowrap; }
 .activity-row-pending { background: #fff0bb; }
 .activity-row-in-progress { background: #dbeafa; }
 .activity-row-complete { background: #d4efdf; }

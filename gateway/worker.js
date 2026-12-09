@@ -1,0 +1,63 @@
+const methods = new Map([
+  ['jobs', ['GET', 'HEAD']],
+  ['job_options', ['GET', 'POST', 'PATCH', 'DELETE']],
+  ['tracker_audit', ['GET']],
+  ['tracker_blocks', ['GET']],
+  ['rpc/tracker_session', ['POST']],
+  ['rpc/staff_role', ['POST']],
+  ['rpc/operator_controls_enabled', ['POST']],
+  ['rpc/create_job', ['POST']],
+  ['rpc/claim_job', ['POST']],
+  ['rpc/finish_job', ['POST']],
+  ['rpc/tracker_add_block', ['POST']],
+  ['rpc/tracker_lift_block', ['POST']]
+]);
+const forwardedHeaders = ['authorization', 'apikey', 'accept', 'content-type', 'prefer', 'range', 'range-unit'];
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const origin = request.headers.get('Origin');
+    if (!env.APP_ORIGIN || origin !== env.APP_ORIGIN) return new Response(null, {status: 403});
+    const headers = new Headers({
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Expose-Headers': 'Content-Range, Range-Unit',
+      'Cache-Control': 'no-store',
+      'Vary': 'Origin'
+    });
+    const respond = (message, status) => Response.json({message}, {status, headers});
+    const route = url.pathname.startsWith('/rest/v1/') && url.pathname.slice('/rest/v1/'.length);
+    if (!methods.has(route)) return respond('Unknown tracker endpoint.', 404);
+    const allowed = methods.get(route);
+    if (request.method === 'OPTIONS') {
+      headers.set('Access-Control-Allow-Methods', allowed.join(', '));
+      headers.set('Access-Control-Allow-Headers',
+        [...forwardedHeaders, 'accept-profile', 'content-profile', 'x-client-info'].join(', '));
+      return new Response(null, {status: 204, headers});
+    }
+    if (!allowed.includes(request.method)) return respond('Method not allowed.', 405);
+    const ip = request.headers.get('CF-Connecting-IP');
+    if (!request.cf || !ip || !env.GATEWAY_SECRET || !env.SUPABASE_URL) {
+      return respond('Tracker gateway is unavailable.', 503);
+    }
+    const upstream = new URL(url.pathname + url.search, env.SUPABASE_URL);
+    const upstreamHeaders = new Headers();
+    for (const name of forwardedHeaders) {
+      if (request.headers.has(name)) upstreamHeaders.set(name, request.headers.get(name));
+    }
+    upstreamHeaders.set('x-tracker-gateway', env.GATEWAY_SECRET);
+    upstreamHeaders.set('x-tracker-ip', ip);
+    try {
+      const response = await fetch(upstream, {
+        method: request.method, headers: upstreamHeaders, body: request.body, redirect: 'manual'
+      });
+      if (response.status >= 300 && response.status < 400) return respond('Unexpected tracker gateway response.', 502);
+      for (const name of ['Content-Type', 'Content-Range', 'Range-Unit']) {
+        if (response.headers.has(name)) headers.set(name, response.headers.get(name));
+      }
+      return new Response(response.body, {status: response.status, headers});
+    } catch {
+      return respond('Could not reach Supabase.', 502);
+    }
+  }
+};
