@@ -3,7 +3,7 @@ import { supabaseUrl, supabasePublishableKey, trackerGatewayUrl } from './config
 
 const views = { post: 'Officer', driver: 'Driver', supervisor: 'Supervisor', admin: 'Admin' };
 const screens = { post: 'Service Requests', driver: 'Driver Activity', glance: 'At a Glance',
-  details: 'More Details', options: 'Manage dropdown options', audit: 'Audit Log', recent: 'Recent requests' };
+  details: 'More Details', accounts: 'User management', roles: 'Manage roles', options: 'Dropdown options', audit: 'Audit Log', recent: 'Recent requests' };
 const statuses = { Pending: 'pending', 'In progress': 'in-progress', Complete: 'complete' };
 const activityColumns = ['ID', 'Type', 'Requested by', 'Location', 'Service / Action',
   'Assigned to', 'Status', 'Requested / Started', 'Claimed', 'Completed', 'Duration', 'Notes'];
@@ -71,7 +71,6 @@ let loadedSessionId;
 const accountMenu = get('accountMenu');
 const menuButton = accountMenu.querySelector('summary');
 const optionManager = get('optionManager');
-const previewUser = get('previewUser');
 const editor = get('optionEditor');
 const nameEditor = get('nameEditor');
 const exportButton = get('exportExcel');
@@ -143,21 +142,16 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   ++generation;
   previousRows = '';
   page = 0;
-  previewUser.value = role;
   const preview = elevated() && role !== 'operations';
   const operator = role === 'operations';
-  get('roleLabel').textContent = '[' + (preview ? 'previewing ' : '') + views[operator ? profile.role : role] + ']';
-  get('roleLabel').hidden = false;
   get('workspace').hidden = false;
   get('screen').textContent = screens[screen];
   get('home').hidden = screen !== 'recent';
   get('recentMenu').hidden = operator || screen === 'recent';
-  get('exitPreview').textContent = preview ? 'Exit ' + views[role] + ' Preview' : '';
-  get('exitPreview').hidden = !preview;
-  for (const id of ['previewLabel', 'glanceMenu', 'manageOptions']) get(id).hidden = !operator;
   get('glanceMenu').hidden = !operator || screen === 'glance';
-  get('changeName').hidden = elevated();
-  get('auditMenu').hidden = !operator || profile.role !== 'admin';
+  get('changeName').hidden = elevated() || profile.personal;
+  renderProfiles();
+  get('directory').hidden = !['roles','accounts'].includes(screen);
   get('auditPanel').hidden = screen !== 'audit';
   get('blockEditor').hidden = true;
   auditPage = 0;
@@ -676,24 +670,19 @@ async function chooseActivityDate(event) {
 }
 
 async function refresh() {
-  if (!profile || !viewRole || !screen) return;
+  if (!profile) return;
   const current = ++generation;
   const currentProfile = profile;
-  const access = await client.rpc('staff_role');
+  const access = await client.rpc('account_status');
   if (generation !== current || profile !== currentProfile) return;
-  if (access.error) {
-    say('Could not verify tracker access. Check your connection.');
+  if (access.error) return accessError(access.error);
+  if (access.data.roles.join() !== profile.roles.join()) {
+    const {data} = await client.auth.getSession();
+    if (profile === currentProfile) return showSession(data.session);
     return;
   }
-  if (access.data !== profile.role) {
-    viewRole = null;
-    get('workspace').hidden = true;
-    get('home').hidden = true;
-    for (const id of ['previewLabel', 'glanceMenu', 'manageOptions', 'exitPreview', 'auditMenu', 'recentMenu', 'changeName']) get(id).hidden = true;
-    get('screen').textContent = 'Tracker access unavailable';
-    say('Your session can no longer access the tracker. Sign out or contact an administrator.');
-    return;
-  }
+  if (!screen || !viewRole) return;
+  if (screen === 'accounts' || screen === 'roles') return refreshDirectory(current);
   if (screen === 'audit') {
     await refreshAudit(current);
     return;
@@ -836,8 +825,11 @@ async function showSession(session) {
   get('login').hidden = Boolean(session);
   accountMenu.hidden = !session;
   accountMenu.open = false;
-  for (const id of ['home', 'previewLabel', 'glanceMenu', 'manageOptions', 'auditMenu', 'recentMenu', 'changeName',
-    'exitPreview', 'moreDetails', 'roleLabel', 'auditPanel']) get(id).hidden = true;
+  closeMenus();
+  activeProfile = null;
+  get('directory').replaceChildren();
+  for (const id of ['home','tools','drawer','signup','profiles','recentMenu','changeName','moreDetails','auditPanel'])
+    get(id).hidden = true;
   nameEditor.hidden = true;
   exportButton.hidden = true;
   get('previewStatus').hidden = true;
@@ -854,14 +846,12 @@ async function showSession(session) {
   if (current !== generation) return;
   if (error || !data) {
     get('screen').textContent = 'Staff access unavailable';
-    say(error ? error.message : 'Ask your administrator to assign this account a staff role.');
+    if (error) await accessError(error);
     return;
   }
   profile = data;
   say('');
   if (!profile.name && !elevated()) {
-    get('roleLabel').textContent = '[' + views[profile.role] + ']';
-    get('roleLabel').hidden = false;
     editName(true);
     return;
   }
@@ -894,12 +884,7 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     const {error} = await client.auth.signOut({scope: 'local'});
     say(error ? error.message : 'Signed out.');
   };
-  previewUser.onchange = () => {
-    if (!elevated() || !['post', 'driver'].includes(previewUser.value)) return;
-    accountMenu.open = false;
-    showView(previewUser.value);
-    get('screen').focus();
-  };
+  setupAccounts();
   const navigate = (nextScreen, selection) => {
     if (!elevated() || (nextScreen === 'audit' && profile.role !== 'admin')) return;
     accountMenu.open = false;
@@ -912,7 +897,7 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     showView(viewRole, nextScreen);
     get('screen').focus();
   };
-  get('glanceMenu').onclick = get('exitPreview').onclick = () => navigate('glance');
+  get('glanceMenu').onclick = () => navigate('glance');
   get('home').onclick = () => screen === 'recent' ? navigateStaff(viewRole) : navigate('glance');
   get('recentMenu').onclick = () => navigateStaff('recent');
   get('moreDetails').onclick = () => navigate('details', activitySelection);
@@ -921,6 +906,8 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
   get('activityDate').onchange = chooseActivityDate;
   get('activityDate').onclick = event => event.currentTarget.showPicker?.();
   exportButton.onclick = exportActivity;
+  get('rolesMenu').onclick = () => navigate('roles');
+  get('accountsMenu').onclick = () => navigate('accounts');
   get('manageOptions').onclick = () => navigate('options');
   get('auditMenu').onclick = () => navigate('audit');
   get('changeName').onclick = () => { if (!elevated() && profile && screen) editName(false); };
@@ -1031,6 +1018,240 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
       if (event !== 'SIGNED_IN' || !loadedSessionId || loadedSessionId !== sessionId(session)) showSession(session);
     }, 0);
   });
-  setInterval(() => { if (!document.hidden && !busy) refresh(); }, 5000);
+  setInterval(() => { if (!busy) refresh(); }, 5000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !busy) refresh(); });
+}
+
+let activeProfile;
+let sortField = 'full';
+let ascending = true;
+let showUnverified = false;
+
+async function accessError(error) {
+  say(error.message);
+  if (['P0001','42501'].includes(error.code)) {
+    await showSession(null);
+    await client.auth.signOut({scope: 'local'});
+  }
+}
+
+function drawer(open) {
+  get('drawer').classList.toggle('expanded', open);
+  get('drawer').querySelector('nav').inert = !open;
+  get('toggleTools').setAttribute('aria-expanded', String(open));
+}
+
+function closeMenus() {
+  drawer(false);
+  get('profiles').open = false;
+  accountMenu.open = false;
+  document.querySelector('.choices')?.remove();
+}
+
+function setupAccounts() {
+  const signup = get('signup');
+  function registration(open) {
+    signup.hidden = !open;
+    get('login').hidden = open;
+    get('screen').textContent = open ? 'Create an account' : 'Staff sign-in';
+    say('');
+    if (!open) signup.reset();
+    (open ? signup : get('login')).querySelector('input').focus();
+  }
+  get('register').onclick = () => registration(true);
+  get('backLogin').onclick = () => registration(false);
+  const checks = [...signup.querySelectorAll('[type=checkbox]')];
+  function syncRoles() {
+    for (const box of checks.slice(1)) {
+      box.disabled = checks[0].checked;
+      if (box.disabled) box.checked = true;
+    }
+  }
+  checks[0].onchange = syncRoles;
+  signup.onreset = () => queueMicrotask(syncRoles);
+  signup.onsubmit = async event => {
+    event.preventDefault();
+    const fields = new FormData(signup);
+    const roles = checks.filter(box => box.checked).map(box => box.value);
+    const first_name = fields.get('first_name').trim();
+    const last_name = fields.get('last_name').trim();
+    if (!first_name || !last_name || !roles.length) return say('Enter both names and choose at least one role.');
+    const button = signup.querySelector('button');
+    button.disabled = true;
+    try {
+      const {error} = await client.auth.signUp({
+        email: fields.get('email').trim(), password: fields.get('password'),
+        options: {data: {first_name, last_name, nickname: fields.get('nickname').trim(), roles},
+          emailRedirectTo: window.location.origin + window.location.pathname}
+      });
+      if (signup.hidden) return;
+      if (error) return say(error.message);
+      registration(false);
+      say('Check your inbox to confirm your email. An admin must approve your roles before you can sign in. If already registered, use your existing login.');
+    } finally { button.disabled = false; }
+  };
+  get('tools').onclick = () => {
+    closeMenus();
+    drawer(true);
+  };
+  get('toggleTools').onclick = () => drawer(!get('drawer').classList.contains('expanded'));
+  get('drawer').querySelector('nav').addEventListener('click', () => drawer(false));
+  document.addEventListener('pointerdown', event => {
+    if (!get('profiles').contains(event.target)) get('profiles').open = false;
+    if (!get('drawer').contains(event.target)) drawer(false);
+    if (!event.target.closest('.approval')) document.querySelector('.choices')?.remove();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') closeMenus();
+  });
+}
+
+function renderProfiles() {
+  const picker = get('profiles');
+  if (viewRole !== 'operations') activeProfile = viewRole;
+  else if (!['admin','supervisor'].includes(activeProfile)) activeProfile = profile.role;
+  const admin = activeProfile === 'admin';
+  get('drawer').hidden = get('tools').hidden = viewRole !== 'operations';
+  get('accountsMenu').hidden = get('auditMenu').hidden = !admin;
+  picker.hidden = false;
+  const list = picker.querySelector('div');
+  list.replaceChildren();
+  for (const role of profile.roles) {
+    const icon = node('img');
+    icon.src = 'icons/' + role + '.png';
+    icon.alt = views[role];
+    if (activeProfile === role) picker.querySelector('summary').replaceChildren(icon.cloneNode(), '›');
+    const button = node('button');
+    button.append(icon, views[role]);
+    button.onclick = () => {
+      closeMenus();
+      activeProfile = role;
+      showView(['supervisor','admin'].includes(role) ? 'operations' : role);
+    };
+    list.append(button);
+  }
+}
+
+function changeStaff(person, action, roles = null) {
+  return save(() => client.rpc('manage_staff', {
+    p_id: person.id, p_revision: person.revision, p_action: action, p_roles: roles
+  }));
+}
+
+function statusIcon(state, label, handler) {
+  const icon = node(handler ? 'button' : 'span',
+    {approved:'✓', pending:'○', blocked:'⊘', missing:'×'}[state], 'status-icon ' + state);
+  icon.title = label;
+  icon.setAttribute('aria-label', label);
+  if (handler) icon.onclick = handler;
+  return icon;
+}
+
+function approvalCell(cell, person) {
+  cell.className = 'approval';
+  if (!person.approved) {
+    cell.append(statusIcon('pending', 'Review ' + person.full, () => {
+      const details = [person.full, 'Display name: ' + person.display, person.email,
+        'Roles: ' + person.roles.map(role => views[role]).join(', ')].join('\n');
+      if (confirm(details + '\n\nApprove this account and allow sign-in?')) changeStaff(person, 'approve');
+    }));
+    return;
+  }
+  cell.append(statusIcon(person.blocked ? 'blocked' : 'approved', 'Change access for ' + person.full, () => {
+    const open = cell.querySelector('.choices');
+    closeMenus();
+    if (open) return;
+    const choices = node('div', '', 'choices');
+    choices.append(statusIcon('blocked','Block account', () => changeStaff(person,'block')),
+      statusIcon('approved','Allow access', () => changeStaff(person,'approve')));
+    cell.append(choices);
+  }));
+}
+
+async function refreshDirectory(current) {
+  const accounts = screen === 'accounts';
+  const {data, error} = await client.rpc('staff_directory', {p_accounts: accounts});
+  if (current !== generation) return;
+  if (error) return say(error.message);
+  const snapshot = JSON.stringify(data);
+  if (previousRows === snapshot) return;
+  previousRows = snapshot;
+  renderDirectory(data, accounts);
+}
+
+function renderDirectory(data, accounts) {
+  const panel = get('directory');
+  const table = node('table');
+  const header = table.createTHead().insertRow();
+  const columns = accounts ? {email:'Email', full:'Full name', nickname:'Nickname',
+    roles:'Roles', verified:'Email confirmed', approved:'Admin confirmed'}
+    : {full:'Full name', nickname:'Nickname', supervisor:'Supervisor', driver:'Driver', post:'Officer'};
+  if (!(sortField in columns)) sortField = 'full';
+  for (const [key,label] of Object.entries(columns)) {
+    const th = node('th');
+    const button = node('button', label + (sortField === key ? ascending ? ' ↑' : ' ↓' : ''));
+    button.onclick = () => {
+      ascending = sortField !== key || !ascending;
+      sortField = key;
+      renderDirectory(data, accounts);
+    };
+    th.append(button);
+    header.append(th);
+  }
+  const value = person => {
+    if (sortField === 'approved') return person.blocked ? 'blocked' : person.approved ? 'approved' : 'pending';
+    if (sortField in views) return String(person.roles.includes(sortField));
+    return String(person[sortField] ?? '');
+  };
+  data.sort((a,b) => value(a).localeCompare(value(b)) * (ascending ? 1 : -1));
+  const body = table.createTBody();
+  for (const person of data) {
+    if (accounts && !showUnverified && !person.verified) continue;
+    const row = body.insertRow();
+    if (accounts) row.insertCell().textContent = person.email;
+    row.insertCell().textContent = person.full;
+    row.insertCell().textContent = person.nickname || '—';
+    if (accounts) {
+      row.insertCell().textContent = person.roles.map(role => views[role]).join(', ') || 'None';
+      if (!person.verified) {
+        row.insertCell().append(statusIcon('missing','Email unconfirmed'));
+        row.insertCell().append(statusIcon('missing','Waiting for email confirmation'));
+        continue;
+      }
+      row.insertCell().append(statusIcon('approved','Email confirmed'));
+      approvalCell(row.insertCell(), person);
+    } else {
+      for (const role of ['supervisor','driver','post']) {
+        const box = node('input');
+        box.type = 'checkbox';
+        box.checked = person.roles.includes(role);
+        box.disabled = role !== 'supervisor' && person.roles.includes('supervisor');
+        box.setAttribute('aria-label', person.full + ' ' + views[role]);
+        box.onchange = () => {
+          const roles = new Set(person.roles);
+          if (box.checked) roles.add(role);
+          else roles.delete(role);
+          box.checked = !box.checked;
+          if (busy) return;
+          if (!roles.size && !confirm('Remove all app access for ' + person.full + '?')) return;
+          changeStaff(person, 'roles', [...roles]);
+        };
+        row.insertCell().append(box);
+      }
+    }
+  }
+  panel.replaceChildren();
+  if (accounts) {
+    const filter = node('label');
+    const box = node('input');
+    box.type = 'checkbox';
+    box.checked = showUnverified;
+    box.onchange = () => {
+      showUnverified = box.checked;
+      renderDirectory(data, accounts);
+    };
+    filter.append(box, ' Include accounts awaiting email confirmation');
+    panel.append(filter);
+  }
+  panel.append(body.rows.length ? table : node('p', 'No matching accounts yet.'));
 }

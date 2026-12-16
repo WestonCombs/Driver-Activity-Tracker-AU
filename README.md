@@ -1,12 +1,12 @@
-# Driver Activity Tracker
+# AU Dispatch Hub
 
-The tracker is a static site backed by Supabase Auth and Postgres. It uses a Cloudflare Worker to send the visitor's public IP to Supabase over a trusted path. Supabase checks access on each protected request, including requests from sessions that were already signed in.
+AU Dispatch Hub is a static site backed by Supabase Auth and Postgres. It uses a Cloudflare Worker to send the visitor's public IP to Supabase over a trusted path. Supabase checks access on each protected request, including requests from sessions that were already signed in.
 
 ## 1. Set up Supabase
 
-- **Existing project:** If you already ran `supabase/setup.sql` and `supabase/operator-controls.sql`, run only `supabase/supervisor-admin.sql` in the Supabase SQL Editor. It converts existing `operations` staff entries to `supervisor` and preserves their logins, jobs, and dropdowns.
+- **Existing project:** If you already ran `supabase/setup.sql` and `supabase/operator-controls.sql`, run `supabase/supervisor-admin.sql` if it has not already been applied in the Supabase SQL Editor. It converts existing `operations` staff entries to `supervisor` and preserves their logins, jobs, and dropdowns.
 - **New project:** Run `supabase/setup.sql`, `supabase/operator-controls.sql`, then `supabase/supervisor-admin.sql` in that order. Run each migration once.
-- In **Authentication**, disable public sign-ups and leave **Single session per user** off so shared staff accounts can sign in on multiple browsers. The revised app signs out only the current session.
+- In **Authentication**, keep public sign-ups disabled until the registration steps below are complete and leave **Single session per user** off so shared staff accounts can sign in on multiple browsers. The revised app signs out only the current session.
 - In **Authentication → Users**, create the users below and copy their user IDs. Reuse the existing Supervisor, Driver, and Officer accounts where applicable. Keep the Admin credentials separate from the shared staff passwords.
 
 | Login | Value in `public.staff.role` | Access |
@@ -43,7 +43,7 @@ on conflict (singleton) do update set secret_hash = excluded.secret_hash;
 
 4. Deploy the Worker. In `config.js`, set `supabaseUrl` and `supabasePublishableKey` to the project's URL and publishable key, and set `trackerGatewayUrl` to the Worker's HTTPS URL. The Worker secret stays in server configuration.
 
-The new migration requires the gateway for tracker data. On an existing installation, coordinate the migration and frontend deploy in the same maintenance window so you can verify access immediately.
+The new migration requires the gateway for app data. On an existing installation, coordinate the migration and frontend deploy in the same maintenance window so you can verify access immediately.
 
 ## 3. Deploy and verify
 
@@ -52,11 +52,11 @@ Render can continue hosting the frontend as a **Static Site**. Leave Root Direct
 - Sign in as Driver in two separate browser profiles or devices with the same credentials. Enter different names, start separate jobs, and verify each session can finish only its own job. Sign out of one profile and verify the other stays signed in. Tabs in the same browser profile share a Supabase session.
 - Sign in as Officer, enter a name, submit a request, change the name from the menu, and submit again. Verify the operator-facing activity records and Excel export show the names entered at creation time.
 - Sign in as Supervisor and check the landing page, More Details, Excel export, dropdown manager and Officer/Driver previews. Sign in as Admin and confirm those features plus Audit Log.
-- From an Admin session on a different public IP, block a test Driver session and verify the Driver loses tracker access. Lift the block, reload the Driver page, and verify access returns. Repeat with a temporary IP ban from a separate test network.
+- From an Admin session on a different public IP, block a test Driver session and verify the Driver loses app access. Lift the block, reload the Driver page, and verify access returns. Repeat with a temporary IP ban from a separate test network.
 
-The audit log associates the Supabase session IP with sign-in and records the public IP observed by the gateway for job and display-name changes. When Supabase has no session IP, the tracker uses the IP from the first successful tracker request. Sign-in audit entries appear once the browser reaches the tracker, and new job auditing starts after the migration. IP addresses stay in the Admin audit view and block list.
+The audit log associates the Supabase session IP with sign-in and records the public IP observed by the gateway for job and display-name changes. When Supabase has no session IP, the app uses the IP from the first successful app request. Sign-in audit entries appear once the browser reaches the app, and new job auditing starts after the migration. IP addresses stay in the Admin audit view and block list.
 
-An IP ban affects everyone using that public IP. The Admin UI rejects bans on the Admin's current IP or current session. Bans apply to tracker data and actions after authentication. A session block can leave that session's current job in progress. If the session is still valid, lifting the block allows the driver to finish the job.
+An IP ban affects everyone using that public IP. The Admin UI rejects bans on the Admin's current IP or current session. Bans apply to app data and actions after authentication. A session block can leave that session's current job in progress. If the session is still valid, lifting the block allows the driver to finish the job.
 
 Supervisor and Admin previews share the existing job-controls setting. To make previews read-only, run this in Supabase SQL Editor:
 
@@ -68,3 +68,14 @@ Set it back to `true` to allow creating, claiming, and finishing jobs from previ
 
 For job comments, run `supabase/job-comments.sql` once after `supabase/supervisor-admin.sql`. Deploy the updated `gateway/worker.js` to Cloudflare before deploying the updated frontend so the Worker allows loading, posting, and finishing jobs with comments. Private comments are visible only to supervisors and admins.
 If you already applied the original job-comments migration, run supabase/job-comments-admin-access.sql to give admins access to private comments.
+
+## Enable staff registration
+
+1. After both job comment migrations, run **supabase/accounts.sql** once in the Supabase SQL Editor. Existing staff keep their roles and shared name prompts. Both confirmation flags start true for those rows. Check that at least one Admin exists.
+2. Deploy **gateway/worker.js** to the existing Cloudflare Worker with its existing settings. Deploy the frontend including **icons/** to Render.
+3. In Supabase Authentication, enable email and password with **Confirm email** on. Set Site URL and allowed redirect URLs to the deployed app URL. Configure SMTP for delivery to staff addresses. Paste **supabase/confirm-signup.html** into the Confirm signup template and use “Confirm your AU Dispatch Hub account” as the subject. Enable new user signups last.
+4. Test registration with a new address. Confirm the email and open Manager tools → User management as an Admin. Review the requested roles before approving. Manage roles includes approved accounts with zero roles so a manager can restore access. Remove Supervisor first to edit its included roles individually.
+
+For a new Admin, create an auto-confirmed Auth user in Supabase and insert its staff row with role `admin`. For an existing staff member, update the role in Supabase. Admins bypass the app approval checks and are excluded from both management tables. Never grant admin through user metadata.
+
+Blocking denies protected requests immediately. The app checks access every five seconds while running and signs out blocked users. Suspended tabs may take longer. Unblocking requires a new login for revoked sessions.

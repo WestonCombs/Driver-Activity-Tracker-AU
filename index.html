@@ -2,38 +2,55 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Driver Activity Tracker</title>
+<title>AU Dispatch Hub</title>
 <link rel="stylesheet" href="style.css">
 <main>
   <header>
-    <div><h1>Driver Activity Tracker <span id="roleLabel" hidden></span></h1><p id="screen" tabindex="-1">Staff sign-in</p></div>
+    <details id="profiles" hidden><summary aria-label="Switch profile"></summary><div></div></details><div class="brand"><h1>AU Dispatch Hub</h1><p id="screen" tabindex="-1">Staff sign-in</p></div>
     <div class="header-controls">
     <button type="button" id="home" hidden>Home</button>
     <button type="button" id="glanceMenu" class="secondary" hidden>At a Glance</button>
     <details id="accountMenu" hidden>
       <summary aria-label="Account menu"><span aria-hidden="true">☰</span></summary>
       <div class="menu-panel">
-        <label id="previewLabel" hidden>Preview user
-          <select id="previewUser">
-            <option value="post">Officer</option>
-            <option value="driver">Driver</option>
-          </select>
-        </label>
-        <button type="button" id="manageOptions" class="secondary" aria-controls="optionManager" hidden>Manage dropdown options</button>
-        <button type="button" id="auditMenu" class="secondary" hidden>Audit Log</button>
+        <button id="tools" hidden>Manager tools</button>
         <button type="button" id="recentMenu" class="secondary" hidden>Recent requests</button>
         <button type="button" id="changeName" class="secondary" hidden>Change display name</button>
-        <button type="button" id="exitPreview" class="secondary" hidden></button>
         <button type="button" id="logout" class="secondary">Sign out</button>
       </div>
     </details>
     </div>
   </header>
+  <aside id="drawer" hidden>
+    <button id="toggleTools" aria-label="Manager tools" aria-expanded="false">❯❯❯</button>
+    <nav inert>
+      <strong>Manager tools</strong>
+      <button id="accountsMenu">User management</button>
+      <button id="rolesMenu">Manage roles</button>
+      <button id="manageOptions">Dropdown options</button>
+      <button id="auditMenu">Audit log</button>
+    </nav>
+  </aside>
   <p id="notice" role="status"></p>
   <form id="login" hidden>
     <label>Work email<input name="email" type="email" autocomplete="username" required></label>
     <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
     <button>Sign in</button>
+    <button type="button" class="secondary" id="register">Register</button>
+  </form>
+  <form id="signup" hidden>
+    <label>First name<input name="first_name" autocomplete="given-name" maxlength="39" required></label>
+    <label>Last name<input name="last_name" autocomplete="family-name" maxlength="39" required></label>
+    <label>Nickname (optional)<input name="nickname" autocomplete="nickname" maxlength="80" placeholder="Display name"></label>
+    <label>Work email<input name="email" type="email" autocomplete="email" required></label>
+    <label>Password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+    <fieldset><legend>Requested roles</legend>
+      <label><input type="checkbox" value="supervisor"> Supervisor</label>
+      <label><input type="checkbox" value="driver"> Driver</label>
+      <label><input type="checkbox" value="post"> Officer</label>
+    </fieldset>
+    <button>Request account</button>
+    <button type="button" id="backLogin" class="secondary">Back to sign in</button>
   </form>
   <form id="nameEditor" hidden>
     <label>Display name<input name="displayName" maxlength="80" autocomplete="name" required></label>
@@ -44,6 +61,7 @@
   </form>
   <section id="workspace" hidden>
     <p id="previewStatus" class="muted" hidden>Preview only. Job controls are disabled.</p>
+    <section id="directory" class="sheet" hidden></section>
     <section id="optionManager" hidden>
       <form id="optionEditor">
         <label>Dropdown
