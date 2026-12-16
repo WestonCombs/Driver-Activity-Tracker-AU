@@ -13,7 +13,11 @@ const entry = get('entry');
 const { title, location, building, notes } = Object.fromEntries(
   ['title','location','building','notes'].map(name => [name, entry.elements.namedItem(name)])
 );
-const say = message => { get('notice').textContent = message; };
+const say = (message, success = false) => {
+  const notice = get('notice');
+  notice.textContent = success ? '✓ ' + message : message;
+  notice.classList.toggle('success', success);
+};
 const format = value => value ? new Date(value).toLocaleString() : '—';
 const where = job => [job.location, job.building].filter(Boolean).join(' / ');
 const duration = job => Math.floor((new Date(job.completed_at) - new Date(job.claimed_at || job.created_at)) / 60000) + ' min';
@@ -21,6 +25,8 @@ const time = value => value ? new Date(value).toLocaleTimeString('en-US',
   {hour: 'numeric', minute: '2-digit', second: '2-digit'}).replace(/\s/g, '') : '—';
 const shifts = {morning: [6, 14], afternoon: [14, 22], overnight: [22, 30], day: [0, 24]};
 const activityPageSize = 30;
+const jobColumns = '*,requester_profile,driver_profile';
+const jobListColumns = jobColumns + ',unread_job_messages';
 const expandedJobs = new Set();
 let activitySelection;
 
@@ -64,7 +70,6 @@ function selectActivity(selection) {
 let client, profile, busy = false, generation = 0, previousRows = '';
 let viewRole, screen, catalog = [], catalogKey = '', operatorMultiUserControls = false;
 let catalogState;
-let nameReturnScreen;
 let auditPage = 0;
 let selectedBlock;
 let loadedSessionId;
@@ -76,12 +81,13 @@ const accountMenu = get('accountMenu');
 const menuButton = accountMenu.querySelector('summary');
 const optionManager = get('optionManager');
 const editor = get('optionEditor');
-const nameEditor = get('nameEditor');
 const exportButton = get('exportExcel');
 const fields = editor.elements;
 const choicesFor = category => catalog.filter(option => option.category === category);
 const elevated = () => profile?.role === 'supervisor' || profile?.role === 'admin';
 const ownDriver = job => job.driver_session ? job.driver_session === profile.session_id : job.driver === profile.id;
+const ownRequest = job => job.creator_session ? job.creator_session === profile.session_id : job.creator === profile.id;
+const participates = job => ownRequest(job) || ownDriver(job);
 const canWork = () => Boolean(profile && viewRole !== 'operations' &&
   catalogState === 'shared' && (!elevated() || operatorMultiUserControls));
 
@@ -151,20 +157,20 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   const operator = role === 'operations';
   get('workspace').hidden = false;
   get('screen').textContent = screens[screen];
-  get('home').hidden = screen !== 'recent';
-  get('recentMenu').hidden = operator || screen === 'recent';
+  get('home').hidden = screen === (operator ? 'glance' : role);
+  get('recentMenu').hidden = operator;
   get('glanceMenu').hidden = !operator || screen === 'glance';
-  get('changeName').hidden = elevated() || profile.personal;
   renderProfiles();
   get('directory').hidden = !['roles','accounts'].includes(screen);
   get('auditPanel').hidden = screen !== 'audit';
   get('blockEditor').hidden = true;
   auditPage = 0;
   get('active').replaceChildren();
+  get('otherJobs').hidden = true;
+  get('otherJobs').replaceChildren();
   get('records').replaceChildren();
   optionManager.hidden = screen !== 'options';
   get('moreDetails').hidden = screen !== 'glance';
-  get('backToGlance').hidden = screen !== 'details';
   get('activityFilters').hidden = screen !== 'glance' && screen !== 'details';
   if (!get('activityFilters').hidden) {
     get('activityDate').max = dateKey(new Date());
@@ -189,17 +195,65 @@ function badge(job, label = job.status) {
   return node('span', label, 'tag ' + job.status.toLowerCase().replace(' ', '-'));
 }
 
+function showInformation(title, value) {
+  get('informationTitle').textContent = title;
+  get('informationValue').textContent = value;
+  get('informationDialog').showModal();
+}
+
+function informationButton(text, title, value) {
+  const button = node('button', text, 'inline-link');
+  button.type = 'button';
+  button.setAttribute('aria-label', title + ' · ' + text);
+  button.onclick = () => showInformation(title, value);
+  return button;
+}
+
+function displayName(person, fallback = '—') {
+  return person?.nickname
+    ? informationButton(person.nickname, 'Full name', person.full)
+    : person?.full || fallback;
+}
+
+function jobPerson(job, assigned = Boolean(job.driver)) {
+  return assigned ? displayName(job.driver_profile, job.driver_name || 'Unassigned')
+    : displayName(job.requester_profile, job.requester);
+}
+
+function jobContext(job) {
+  const line = node('p', '', 'muted');
+  const destination = where(job);
+  line.append(destination ? destination + ' · ' : '', jobPerson(job));
+  return line;
+}
+
+function timeButton(label, timestamp) {
+  return informationButton(time(timestamp), label, format(timestamp));
+}
+
+function jobTimes(job) {
+  const line = node('p', '', 'muted job-times');
+  line.append('Requested ', timeButton('Requested', job.created_at));
+  if (job.claimed_at) line.append(' · Claimed ', timeButton('Claimed', job.claimed_at));
+  return line;
+}
+
 function details(job) {
   const el = node('details');
-  el.append(node('summary', 'Details'));
-  el.append(node('small', (job.kind === 'request' ? 'Request' : 'Activity') + ' #' + job.id + ' · ' + job.requester));
-  el.append(node('small', 'Submitted / started ' + format(job.created_at)));
-  if (job.claimed_at && job.kind === 'request') el.append(node('small', 'Claimed ' + format(job.claimed_at)));
-  if (job.completed_at) {
-    el.append(node('small', 'Completed ' + format(job.completed_at) + ' · ' + duration(job)));
-  }
-  if (job.notes) el.append(node('p', job.notes));
+  el.append(node('summary', 'Details'), node('small', 'Requested ' + format(job.created_at)));
+  if (job.claimed_at) el.append(node('small', 'Claimed ' + format(job.claimed_at)));
+  if (job.completed_at) el.append(node('small', 'Finished ' + format(job.completed_at)));
   return el;
+}
+
+function updateJobTimers() {
+  for (const clock of get('active').querySelectorAll('[data-started-at]')) {
+    const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(clock.dataset.startedAt)) / 1000));
+    const hours = Math.floor(seconds / 3600);
+    const minutes = String(Math.floor(seconds / 60) % 60).padStart(2, '0');
+    const remainder = String(seconds % 60).padStart(2, '0');
+    clock.textContent = (hours ? hours + ':' : '') + minutes + ':' + remainder;
+  }
 }
 
 const dialog = get('actionDialog');
@@ -220,7 +274,6 @@ function setupDialog(title, action) {
   get('commentFields').hidden = true;
   commentBody.required = false;
   commentVisibilityLabel.hidden = true;
-  get('commentList').replaceChildren();
   get('dialogError').textContent = '';
   dialog.returnValue = '';
   dialog.showModal();
@@ -237,51 +290,160 @@ function confirmAction(title, action) {
   });
 }
 
-async function jobDialog(job, finish = false) {
-  const write = viewRole !== 'operations' && job.status !== 'Complete' && canWork();
-  setupDialog((finish ? 'Finish job' : 'Comments') + ' · ' + job.title,
-    finish ? 'Finish job' : write ? 'Post comment' : '');
+function finishJobDialog(job) {
+  setupDialog('Finish job · ' + job.title, 'Finish job');
   const token = Symbol();
   dialog.token = token;
   dialog.onclose = () => { dialog.token = null; };
-  get('commentFields').hidden = !write;
-  get('commentLabel').textContent = finish ? 'Comment (optional)' : 'Comment';
-  commentBody.required = !finish && write;
+  get('commentFields').hidden = false;
+  get('commentLabel').textContent = 'Comment (optional)';
   dialogForm.onsubmit = async event => {
     event.preventDefault();
     const body = commentBody.value.trim();
-    if (!finish && !body) return;
     get('dialogSubmit').disabled = true;
     try {
-      const {error} = finish && !body
-        ? await client.rpc('finish_job', {p_id: job.id})
-        : await client.rpc(finish ? 'finish_job_with_comment' : 'comment_on_job',
-          {p_id: job.id, p_body: body, p_private: get('commentVisibility').value === 'private'});
+      const {error} = await (body ? client.rpc('finish_job_with_comment', {
+        p_id: job.id, p_body: body, p_private: get('commentVisibility').value === 'private'
+      }) : client.rpc('finish_job', {p_id: job.id}));
       if (dialog.token !== token) return;
       if (error) { get('dialogError').textContent = error.message; return; }
+      get('active').querySelector('[data-started-at]')?.removeAttribute('data-started-at');
       dialog.close();
-      say(finish ? 'Job finished.' : 'Comment posted.');
+      say('Job finished.');
       await refresh();
     } finally { if (dialog.token === token) get('dialogSubmit').disabled = false; }
   };
-  if (finish) return;
-  const {data, error} = await client.rpc('job_comments', {p_id: job.id});
-  if (!dialog.open || dialog.token !== token) return;
-  const list = get('commentList');
-  if (error) { get('dialogError').textContent = error.message; return; }
-  if (!data.length) list.append(node('p', 'No comments to show.', 'muted'));
-  for (const comment of data) {
-    const row = node('article');
-    row.append(node('strong', comment.author), node('small', format(comment.created_at) +
-      (comment.private ? ' · Private' : ' · Public')), node('p', comment.body));
-    list.append(row);
+}
+
+const communicationDialog = get('communicationDialog');
+const messageList = get('messageList');
+const messageForm = get('messageForm');
+const messageError = get('communicationError');
+let conversation;
+
+function setUnreadBadge(button, count) {
+  const badge = button.querySelector('.unread-messages');
+  badge.hidden = count === 0;
+  badge.textContent = count || '';
+  button.setAttribute('aria-label', count ? 'Communicate, ' + count + ' unread ' +
+    (count === 1 ? 'message' : 'messages') : 'Communicate');
+}
+
+function omitUnreadCounts(key, value) {
+  return key === 'unread_job_messages' ? undefined : value;
+}
+
+function updateUnreadBadges(jobs) {
+  const counts = new Map(jobs.map(job => [String(job.id), Number(job.unread_job_messages || 0)]));
+  for (const button of document.querySelectorAll('[data-communication-job]')) {
+    const count = counts.get(button.dataset.communicationJob);
+    if (count !== undefined) setUnreadBadge(button, count);
   }
 }
 
-function commentButton(job) {
-  const button = node('button', 'Comments', 'secondary');
+function atEndOfConversation() {
+  return messageList.scrollHeight - messageList.scrollTop - messageList.clientHeight < 12;
+}
+
+async function markMessagesRead(current) {
+  if (!current || current !== conversation || !communicationDialog.open || document.hidden ||
+    !current.participant || !current.latest || current.reading ||
+    current.readThrough === current.latest || !atEndOfConversation()) return;
+  const through = current.latest;
+  current.reading = true;
+  try {
+    const {error} = await client.rpc('read_job_messages', {p_id: current.job.id, p_through: through});
+    if (!error && conversation === current && communicationDialog.open) {
+      current.readThrough = through;
+      if (through === current.latest) updateUnreadBadges([{id: current.job.id, unread_job_messages: 0}]);
+    }
+  } finally { current.reading = false; }
+}
+
+async function refreshConversation(current = conversation) {
+  if (!current || current !== conversation || !communicationDialog.open || document.hidden || current.loading) return;
+  current.loading = true;
+  try {
+    const {data, error} = await client.rpc('job_comments', {p_id: current.job.id});
+    if (current !== conversation || !communicationDialog.open) return;
+    if (error) {
+      current.loadError = error.message;
+      messageError.textContent = error.message;
+      return;
+    }
+    if (current.loadError && messageError.textContent === current.loadError) messageError.textContent = '';
+    current.loadError = null;
+    const lastMessage = data.at(-1)?.message_id ?? null;
+    if (lastMessage !== current.latest) {
+      const follow = atEndOfConversation();
+      if (current.latest == null) messageList.replaceChildren();
+      if (!data.length) messageList.append(node('p', 'No messages yet.', 'muted'));
+      const latest = current.latest;
+      const newMessages = latest == null ? data : data.slice(data.findIndex(message => message.message_id === latest) + 1);
+      for (const message of newMessages) {
+        const row = node('article', '', 'message ' + (message.mine ? 'message-own' : 'message-peer'));
+        const meta = node('div', '', 'message-meta');
+        meta.append(displayName(message.author_profile, message.author), node('small', format(message.created_at) +
+          (message.private ? ' · Private' : '')));
+        row.append(meta, node('p', message.body, 'message-bubble'));
+        messageList.append(row);
+      }
+      current.latest = lastMessage;
+      if (follow) messageList.scrollTop = messageList.scrollHeight;
+    }
+    await markMessagesRead(current);
+  } finally { current.loading = false; }
+}
+
+get('closeCommunication').onclick = () => communicationDialog.close();
+communicationDialog.onclose = () => {
+  if (communicationDialog.open) return;
+  conversation = null;
+  messageForm.reset();
+  messageList.replaceChildren();
+};
+messageList.addEventListener('scroll', () => markMessagesRead(conversation));
+messageForm.onsubmit = async event => {
+  event.preventDefault();
+  const current = conversation;
+  const input = messageForm.elements.message;
+  const draft = input.value;
+  const body = draft.trim();
+  const send = messageForm.querySelector('button');
+  if (!current || !body || send.disabled) return;
+  send.disabled = true;
+  messageError.textContent = '';
+  try {
+    const {error} = await client.rpc('comment_on_job', {
+      p_id: current.job.id, p_body: body, p_private: messageForm.elements.visibility.value === 'private'
+    });
+    if (conversation !== current || !communicationDialog.open) return;
+    if (error) return (messageError.textContent = error.message);
+    if (input.value === draft) input.value = '';
+    messageList.scrollTop = messageList.scrollHeight;
+    await refreshConversation(current);
+    if (conversation === current && communicationDialog.open) input.focus();
+  } finally { send.disabled = false; }
+};
+
+function communicateButton(job) {
+  const button = node('button', 'Communicate', 'secondary communicate-button');
   button.type = 'button';
-  button.onclick = () => jobDialog(job);
+  button.dataset.communicationJob = job.id;
+  const unread = node('span', '', 'unread-messages');
+  unread.setAttribute('aria-hidden', 'true');
+  button.append(unread);
+  setUnreadBadge(button, Number(job.unread_job_messages || 0));
+  button.onclick = () => {
+    conversation = {job, participant: participates(job)};
+    get('communicationTitle').textContent = 'Communicate · ' + job.title;
+    messageForm.hidden = !conversation.participant || job.status === 'Complete' || !canWork();
+    messageForm.reset();
+    messageError.textContent = '';
+    messageList.replaceChildren();
+    communicationDialog.showModal();
+    refreshConversation();
+  };
   return button;
 }
 
@@ -291,23 +453,27 @@ function item(job) {
   el.dataset.title = job.title;
   el.dataset.destination = where(job);
   el.tabIndex = -1;
-  el.append(badge(job), node('p', job.title), node('p', [where(job), job.driver_name || job.requester].filter(Boolean).join(' · '), 'muted'), details(job));
-  if (job.claimed_at && job.driver_name) {
-    el.insertBefore(node('small', 'Claimed by ' + job.driver_name + ' at ' + format(job.claimed_at)), el.lastChild);
-  }
-  el.append(commentButton(job));
+  el.append(badge(job), node('p', job.title), jobContext(job), jobTimes(job), details(job));
+  if (job.notes) el.append(node('p', job.notes, 'job-notes'));
+  el.append(communicateButton(job));
   return el;
 }
 
 function driverItem(job, action, handler, disabled, current = false) {
   const card = node('article', '', `item driver-item driver-item-${statuses[job.status]}`);
   const heading = node('div', '', 'driver-item-heading');
-  heading.append(badge(job), node(current ? 'h3' : 'h4', job.title, 'driver-item-title'));
-  const context = [where(job), job.driver_name || job.requester].filter(Boolean).join(' · ');
-  if (context) heading.append(node('p', context, 'muted'));
-  if (job.status === 'Pending') heading.append(node('p', 'Requested ' + format(job.created_at), 'muted'));
-
+  const status = node('div', '', 'driver-item-status');
+  status.append(badge(job));
+  if (current) {
+    const clock = node('span', '00:00', 'job-clock');
+    clock.dataset.startedAt = job.claimed_at || job.created_at;
+    clock.setAttribute('role', 'timer');
+    clock.setAttribute('aria-label', 'Elapsed job time');
+    status.append(clock);
+  }
+  heading.append(status, node(current ? 'h3' : 'h4', job.title, 'driver-item-title'), jobContext(job), jobTimes(job));
   card.append(heading, details(job));
+  if (job.notes) card.append(node('p', job.notes, 'job-notes'));
   if (action) {
     const button = node('button', action, 'driver-item-action');
     button.type = 'button';
@@ -315,7 +481,7 @@ function driverItem(job, action, handler, disabled, current = false) {
     button.onclick = handler;
     card.append(button);
   }
-  if (ownDriver(job) || job.creator_session === profile.session_id) card.append(commentButton(job));
+  if (participates(job) || elevated()) card.append(communicateButton(job));
   return card;
 }
 
@@ -335,7 +501,9 @@ function eventSection(title, entries) {
   const fields = node('dl', '', 'event-fields');
   for (const [label, value] of entries) {
     const field = node('div');
-    field.append(node('dt', label), node('dd', value));
+    const description = node('dd');
+    description.append(value);
+    field.append(node('dt', label), description);
     fields.append(field);
   }
   section.append(node('h3', title), fields);
@@ -343,7 +511,7 @@ function eventSection(title, entries) {
 }
 
 function eventDetails(job) {
-  const [id, type, requester, location, title, driver, , started, claimed, completed, elapsed, notes] = activityValues(job);
+  const [id, type, , location, title, , , started, , completed, elapsed, notes] = activityValues(job);
   const panel = node('div', '', 'event-panel');
   const heading = node('div', '', 'event-heading');
   const identity = node('div');
@@ -351,13 +519,11 @@ function eventDetails(job) {
   heading.append(identity, badge(job));
 
   const assignment = [['Location', location]];
-  const timing = [[job.kind === 'request' ? 'Requested' : 'Started', started]];
-  if (job.kind === 'request') {
-    assignment.push(['Requested by', requester]);
-    timing.push(['Claimed', claimed]);
-  }
-  assignment.push(['Assigned to', driver]);
-  timing.push(['Completed', completed], ['Duration', elapsed]);
+  const timing = [['Requested', started]];
+  if (job.kind === 'request') assignment.push(['Requested by', jobPerson(job, false)]);
+  if (job.claimed_at) timing.push(['Claimed', format(job.claimed_at)]);
+  assignment.push(['Assigned to', jobPerson(job, true)]);
+  if (job.completed_at) timing.push(['Finished', completed], ['Duration', elapsed]);
 
   panel.append(heading, eventSection('Assignment', assignment), eventSection('Timing', timing));
   if (job.notes?.trim()) {
@@ -365,7 +531,7 @@ function eventDetails(job) {
     note.append(node('h3', 'Notes'), node('p', notes));
     panel.append(note);
   }
-  panel.append(commentButton(job));
+  panel.append(communicateButton(job));
   return panel;
 }
 
@@ -378,12 +544,14 @@ function sheet(jobs, hasNext) {
     const toggle = node('button', '', 'secondary row-toggle');
     toggle.type = 'button';
     row.insertCell().append(toggle);
-    row.insertCell().textContent = time(job.created_at);
+    row.insertCell().append(timeButton('Requested', job.created_at));
     const service = row.insertCell();
     service.append(node('strong', job.title));
-    const name = job.kind === 'request' ? job.requester : job.driver_name || job.requester;
-    service.append(node('small', [where(job), name && '(' + name + ')'].filter(Boolean).join(' ')));
-    row.insertCell().textContent = job.driver_name || 'Unassigned';
+    const context = node('small');
+    const destination = where(job);
+    context.append(destination ? destination + ' ' : '', '(', jobPerson(job, job.kind !== 'request' && Boolean(job.driver)), ')');
+    service.append(context);
+    row.insertCell().append(jobPerson(job, true));
     row.insertCell().append(badge(job, job.status + ' - ' +
       time(job.completed_at || job.claimed_at || job.created_at)));
     const expanded = body.insertRow();
@@ -432,8 +600,8 @@ function appendPaging(wrap, historyPage, hasNext) {
 function activityValues(job) {
   const request = job.kind === 'request';
   return [(request ? 'REQ-' : 'ACT-') + String(job.id).padStart(3, '0'),
-    request ? 'Request' : 'Driver activity', request ? job.requester : '—', where(job) || '—',
-    job.title, job.driver_name || '—', job.status, format(job.created_at),
+    request ? 'Request' : 'Driver activity', request ? job.requester_profile?.nickname || job.requester_profile?.full || job.requester : '—', where(job) || '—',
+    job.title, job.driver_profile?.nickname || job.driver_profile?.full || job.driver_name || '—', job.status, format(job.created_at),
     request ? format(job.claimed_at) : '—', format(job.completed_at), job.completed_at ? duration(job) : '—',
     job.notes || '—'];
 }
@@ -458,6 +626,8 @@ function detailedSheet(jobs, counts, hasNext) {
     const row = body.insertRow();
     row.className = 'activity-row-' + statuses[job.status];
     const values = activityValues(job);
+    if (job.kind === 'request') values[activityColumns.indexOf('Requested by')] = jobPerson(job, false);
+    values[activityColumns.indexOf('Assigned to')] = jobPerson(job, true);
     values[activityColumns.indexOf('Status')] = badge(job);
     for (const value of values) row.insertCell().append(value);
   }
@@ -479,7 +649,7 @@ async function exportActivity() {
     const jobs = [];
     let beforeId;
     while (stillViewing()) {
-      let query = client.from('jobs').select('*').order('id', {ascending: false}).limit(500);
+      let query = client.from('jobs').select(jobColumns).order('id', {ascending: false}).limit(500);
       if (beforeId !== undefined) query = query.lt('id', beforeId);
       const { data, error } = await query;
       if (error) throw error;
@@ -537,7 +707,7 @@ function chooseBlock(event, kind) {
 async function refreshAudit(current) {
   if (profile?.role !== 'admin') return;
   const [events, blocks] = await Promise.all([
-    client.from('tracker_audit').select('*').order('id', {ascending: false}).range(auditPage * 50, auditPage * 50 + 50),
+    client.from('tracker_audit').select('*,actor_profile').order('id', {ascending: false}).range(auditPage * 50, auditPage * 50 + 50),
     client.from('tracker_blocks').select('*').is('lifted_at', null)
       .or('expires_at.is.null,expires_at.gt.' + new Date().toISOString()).order('id', {ascending: false})
   ]);
@@ -561,7 +731,7 @@ async function refreshAudit(current) {
       ban.onclick = () => chooseBlock(event, 'ip');
       actions.append(ban);
     }
-    return [format(event.occurred_at), event.action, views[event.role], event.display_name || '—',
+    return [format(event.occurred_at), event.action, views[event.role], displayName(event.actor_profile, event.display_name || '—'),
       event.session_id, event.ip || '—', String(event.job_id ?? '—'), event.detail || '—', actions];
   });
   const audit = auditTable('Recent events',
@@ -595,7 +765,7 @@ async function refreshAudit(current) {
 let page = 0;
 function jobsForView(query) {
   if (viewRole === 'post') return query.or('creator_session.eq.' + profile.session_id + ',and(creator_session.is.null,creator.eq.' + profile.id + ')');
-  if (viewRole === 'driver') return query.or('driver_session.eq.' + profile.session_id + ',and(driver_session.is.null,driver.eq.' + profile.id + '),status.eq.Pending');
+  if (viewRole === 'driver') return query.or('driver_session.eq.' + profile.session_id + ',and(driver_session.is.null,driver.eq.' + profile.id + '),status.in.(Pending,"In progress")');
   return query;
 }
 
@@ -606,7 +776,7 @@ async function refreshActivity(current) {
   const start = dateAt(selection.date);
   const tomorrow = dateAt(selection.date, 24);
   const [records, earlier, later, ...totals] = await Promise.all([
-    activityQuery(client.from('jobs').select('*'), selection)
+    activityQuery(client.from('jobs').select(jobListColumns), selection)
       .order('created_at', {ascending: false}).order('id', {ascending: false})
       .range(page * activityPageSize, (page + 1) * activityPageSize),
     client.from('jobs').select('created_at').lt('created_at', start.toISOString())
@@ -635,7 +805,8 @@ async function refreshActivity(current) {
   const counts = detailed
     ? Object.fromEntries(Object.keys(statuses).map((status, index) => [status, totals[index].count]))
     : null;
-  const key = JSON.stringify([page, records.data, counts]);
+  updateUnreadBadges(records.data);
+  const key = JSON.stringify([page, records.data, counts], omitUnreadCounts);
   if (key === previousRows) return;
   previousRows = key;
   const jobs = records.data.slice(0, activityPageSize);
@@ -699,7 +870,7 @@ async function refresh() {
   }
   const managing = screen === 'options';
   const recent = screen === 'recent';
-  const scopedJobs = managing ? null : jobsForView(client.from('jobs').select('*'));
+  const scopedJobs = managing ? null : jobsForView(client.from('jobs').select(jobListColumns));
   const [result, available, controls] = await Promise.all([
     recent ? scopedJobs.eq('status', 'Complete')
       .order('completed_at', {ascending: false, nullsFirst: false}).order('id', {ascending: false})
@@ -739,7 +910,8 @@ async function refresh() {
   }
   const hasNext = recent && result.data.length > activityPageSize;
   const jobs = recent ? result.data.slice(0, activityPageSize) : result.data;
-  const key = JSON.stringify([page, jobs, hasNext, canWork()]);
+  updateUnreadBadges(jobs);
+  const key = JSON.stringify([page, jobs, hasNext, canWork()], omitUnreadCounts);
   if (key === previousRows) return;
   previousRows = key;
   const records = get('records');
@@ -755,10 +927,15 @@ async function refresh() {
   const mine = viewRole === 'driver' && jobs.find(job => job.status === 'In progress' && ownDriver(job));
   get('submitJob').disabled = !canWork() || Boolean(mine);
   entry.hidden = viewRole === 'driver' && Boolean(mine);
-  if (mine) active.append(node('h3', 'Current job'), driverItem(mine, 'Finish job', () => jobDialog(mine, true), !canWork(), true));
+  if (mine) active.append(node('h3', 'Current job'), driverItem(mine, 'Finish job', () => finishJobDialog(mine), !canWork(), true));
   records.replaceChildren(node('h3', viewRole === 'post' ? 'Your requests' : 'Request queue'));
-  const visible = jobs.filter(job => job !== mine);
-  if (viewRole === 'driver') visible.sort((a, b) => Number(b.status === 'Pending') - Number(a.status === 'Pending'));
+  const visible = viewRole === 'driver' ? jobs.filter(job => job.status === 'Pending') : jobs;
+  const otherJobs = get('otherJobs');
+  const peers = viewRole === 'driver' ? jobs.filter(job => job.status === 'In progress' && !ownDriver(job)) : [];
+  otherJobs.hidden = !peers.length;
+  otherJobs.replaceChildren();
+  if (peers.length) otherJobs.append(node('h3', 'Current jobs'), ...peers.map(job => driverItem(job)));
+  updateJobTimers();
   for (const job of visible) {
     if (viewRole === 'driver') {
       const claim = job.status === 'Pending' ? 'Claim request' : '';
@@ -786,26 +963,6 @@ function mutate(name, args, success) {
   return save(() => client.rpc(name, args), success);
 }
 
-function editName(initial) {
-  accountMenu.open = false;
-  nameReturnScreen = screen;
-  ++generation;
-  screen = null;
-  get('workspace').hidden = true;
-  get('screen').textContent = initial ? 'Set display name' : 'Change display name';
-  get('cancelName').hidden = initial;
-  get('changeName').hidden = true;
-  get('recentMenu').hidden = true;
-  nameEditor.elements.displayName.value = profile.name ?? '';
-  nameEditor.hidden = false;
-  nameEditor.elements.displayName.focus();
-}
-
-function openStaffView() {
-  nameEditor.hidden = true;
-  return showView(elevated() ? 'operations' : profile.role, nameReturnScreen ?? undefined);
-}
-
 function sessionId(session) {
   const payload = session?.access_token?.split('.')[1];
   if (!payload) return null;
@@ -814,6 +971,8 @@ function sessionId(session) {
 }
 
 async function showSession(session) {
+  if (communicationDialog.open) communicationDialog.close();
+  if (get('informationDialog').open) get('informationDialog').close();
   if (dialog.open) dialog.close();
   if (get('deleteAccountDialog').open) get('deleteAccountDialog').close();
   closeProfileSettings();
@@ -822,7 +981,7 @@ async function showSession(session) {
   profile = null;
   viewRole = null;
   screen = null;
-  nameReturnScreen = null;
+  profileReturn = null;
   catalog = [];
   catalogKey = '';
   catalogState = undefined;
@@ -830,16 +989,16 @@ async function showSession(session) {
   previousRows = '';
   page = 0;
   get('workspace').hidden = true;
+  for (const id of ['active','records','otherJobs']) get(id).replaceChildren();
   get('login').hidden = Boolean(session);
   accountMenu.hidden = !session;
   accountMenu.open = false;
   closeMenus();
   activeProfile = null;
   get('directory').replaceChildren();
-  for (const id of ['home','tools','drawer','signup','profiles','recentMenu','changeName','moreDetails','auditPanel',
+  for (const id of ['home','tools','drawer','signup','profiles','recentMenu','moreDetails','auditPanel',
     'manageProfile','glanceMenu','forgotPassword','resetPassword'])
     get(id).hidden = true;
-  nameEditor.hidden = true;
   exportButton.hidden = true;
   get('previewStatus').hidden = true;
   optionManager.hidden = true;
@@ -861,8 +1020,6 @@ async function showSession(session) {
   if (!session) return;
   get('screen').textContent = 'Checking account…';
   entry.hidden = true;
-  get('active').replaceChildren();
-  get('records').replaceChildren();
   const {data, error} = await client.rpc('tracker_session');
   if (current !== generation) return;
   if (error || !data) {
@@ -873,11 +1030,7 @@ async function showSession(session) {
   profile = data;
   get('manageProfile').hidden = false;
   say('');
-  if (!profile.name && !elevated()) {
-    editName(true);
-    return;
-  }
-  await openStaffView();
+  await showView(elevated() ? 'operations' : profile.role);
 }
 
 if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
@@ -922,10 +1075,24 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     get('screen').focus();
   };
   get('glanceMenu').onclick = () => navigate('glance');
-  get('home').onclick = () => screen === 'recent' ? navigateStaff(viewRole) : navigate('glance');
+  get('brandHome').onclick = event => {
+    if (profile && viewRole) {
+      event.preventDefault();
+      closeMenus();
+      say('');
+      showView(viewRole);
+    }
+  };
+  get('home').onclick = () => {
+    if (screen === 'profile' && profileReturn) {
+      say('');
+      return showView(viewRole, profileReturn.screen, profileReturn.selection);
+    }
+    if (screen === 'details') return navigate('glance', activitySelection);
+    get('brandHome').click();
+  };
   get('recentMenu').onclick = () => navigateStaff('recent');
   get('moreDetails').onclick = () => navigate('details', activitySelection);
-  get('backToGlance').onclick = () => navigate('glance', activitySelection);
   get('activityShift').onchange = event => changeActivity({...activitySelection, shift: event.target.value});
   get('activityDate').onchange = chooseActivityDate;
   get('activityDate').onclick = event => event.currentTarget.showPicker?.();
@@ -934,24 +1101,6 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
   get('accountsMenu').onclick = () => navigate('accounts');
   get('manageOptions').onclick = () => navigate('options');
   get('auditMenu').onclick = () => navigate('audit');
-  get('changeName').onclick = () => { if (!elevated() && profile && screen) editName(false); };
-  get('cancelName').onclick = () => { if (profile?.name) openStaffView(); };
-  nameEditor.onsubmit = async event => {
-    event.preventDefault();
-    const name = nameEditor.elements.displayName.value.trim();
-    if (!name) { say('Enter a display name.'); return; }
-    if (!profile || elevated() || busy) return;
-    const person = profile;
-    busy = true;
-    try {
-      const {data, error} = await client.rpc('tracker_session', {p_name: name});
-      if (profile !== person) return;
-      if (error) { say(error.message); return; }
-      profile = data;
-      say('');
-      await openStaffView();
-    } finally { busy = false; }
-  };
   get('cancelBlock').onclick = () => { get('blockEditor').hidden = true; selectedBlock = null; };
   get('blockEditor').onsubmit = async event => {
     event.preventDefault();
@@ -1043,7 +1192,13 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     }, 0);
   });
   setInterval(() => { if (!busy) refresh(); }, 5000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !busy) refresh(); });
+  setInterval(updateJobTimers, 1000);
+  setInterval(() => refreshConversation(), 3000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (!busy) refresh();
+    refreshConversation();
+  });
 }
 
 let activeProfile;
@@ -1147,17 +1302,36 @@ function setPasswordVisibility(visible) {
   toggle.setAttribute('aria-label', visible ? 'Hide new password' : 'Show new password');
 }
 
+function setProfileFieldEditing(form, editing) {
+  const input = form.querySelector('.profile-entry input');
+  const button = form.querySelector('[data-edit]');
+  input.readOnly = !editing;
+  button.type = editing ? 'submit' : 'button';
+  button.textContent = editing ? 'Submit' : 'Change';
+  button.setAttribute('aria-label', button.textContent + ' ' + form.querySelector('label').textContent.toLowerCase());
+  const extra = form.querySelector('[data-extra]');
+  if (extra) {
+    extra.hidden = !editing;
+    for (const field of extra.querySelectorAll('input')) field.disabled = !editing;
+  }
+  if (form.id === 'profilePassword') {
+    setPasswordVisibility(false);
+    form.elements.confirmation.disabled = !editing;
+    get('revealPassword').hidden = get('profilePasswordRule').hidden = !editing;
+  }
+}
+
 function closeProfileSettings() {
   const settings = get('profileSettings');
   if (settings.hidden) return;
   settings.hidden = true;
-  settings.querySelectorAll('form').forEach(form => form.reset());
-  settings.querySelectorAll('details').forEach(section => { section.open = false; });
-  setPasswordVisibility(false);
+  for (const form of settings.querySelectorAll('form')) {
+    form.reset();
+    setProfileFieldEditing(form, false);
+  }
 }
 
 function showProfileEmail(settings) {
-  get('currentEmail').textContent = 'Current email: ' + settings.email;
   get('pendingEmail').hidden = !settings.pending_email;
   get('pendingEmail').textContent = settings.pending_email
     ? 'Awaiting confirmation at ' + settings.pending_email + '.' : '';
@@ -1180,67 +1354,79 @@ async function withCurrentPassword(email, password, update) {
 
 function setupProfileSettings() {
   const settings = get('profileSettings');
-  const names = get('profileNames');
+  const nameForms = [...settings.querySelectorAll('[data-name]')];
   const passwordForm = get('profilePassword');
   const emailForm = get('profileEmail');
   let currentEmail;
+  for (const form of settings.querySelectorAll('form')) {
+    setProfileFieldEditing(form, false);
+    const button = form.querySelector('[data-edit]');
+    button.onclick = () => {
+      if (button.type !== 'button') return;
+      setProfileFieldEditing(form, true);
+      form.querySelector('.profile-entry input').focus();
+      say('');
+    };
+  }
   get('manageProfile').onclick = async () => {
-    if (!profile || screen === 'profile') return;
+    if (!profile) return;
     closeMenus();
+    if (screen === 'profile') return;
     const person = profile;
     const role = viewRole;
     const previous = screen;
     const {data, error} = await client.rpc('tracker_profile');
     if (profile !== person || viewRole !== role || screen !== previous) return;
     if (error) return say(error.message);
-    profileReturn = {role, screen: previous, selection: activitySelection};
+    profileReturn = {screen: previous, selection: activitySelection};
     ++generation;
     screen = 'profile';
-    nameEditor.hidden = get('workspace').hidden = true;
-    for (const id of ['home','tools','drawer','profiles','recentMenu','changeName','glanceMenu']) get(id).hidden = true;
-    for (const field of ['first_name','last_name','nickname']) names.elements[field].value = data[field] ?? '';
-    currentEmail = data.email;
+    get('workspace').hidden = true;
+    get('home').hidden = false;
+    for (const form of nameForms) form.elements[form.dataset.name].value = data[form.dataset.name] ?? '';
+    currentEmail = emailForm.elements.email.value = data.email;
     showProfileEmail(data);
     settings.hidden = false;
     say('');
     get('screen').textContent = 'Manage Profile';
     get('screen').focus();
   };
-  get('backProfile').onclick = () => {
-    if (!profile || screen !== 'profile') return;
-    closeProfileSettings();
-    say('');
-    if (profileReturn.role) {
-      return showView(profileReturn.role, profileReturn.screen, profileReturn.selection);
-    }
-    if (!profile.name && !elevated()) {
-      screen = null;
-      return editName(true);
-    }
-    return openStaffView();
-  };
   get('revealPassword').onclick = () => setPasswordVisibility(passwordForm.elements.password.type === 'password');
-  submitAccountForm(names, async ({first_name, last_name, nickname}) => {
-    const person = profile;
-    const {data, error} = await client.rpc('update_tracker_profile', {
-      p_first_name: first_name, p_last_name: last_name, p_nickname: nickname
+  for (const form of nameForms) {
+    const key = form.dataset.name;
+    submitAccountForm(form, async values => {
+      if (screen !== 'profile' || form.elements[key].readOnly || busy) return;
+      const params = {p_first_name: null, p_last_name: null, p_nickname: null};
+      params['p_' + key] = values[key].trim();
+      const person = profile;
+      busy = true;
+      try {
+        const {data, error} = await client.rpc('update_tracker_profile', params);
+        if (profile !== person) return;
+        if (error) {
+          if (screen === 'profile') say(error.message);
+          return;
+        }
+        profile = data;
+        if (screen !== 'profile') return;
+        form.elements[key].value = params['p_' + key];
+        setProfileFieldEditing(form, false);
+        say(form.querySelector('label').textContent + ' successfully changed.', true);
+      } finally { busy = false; }
     });
-    if (profile !== person) return;
-    if (error) return say(error.message);
-    profile = data;
-    say('Name saved.');
-  });
+  }
   submitAccountForm(passwordForm, async ({current_password, password, confirmation}) => {
-    if (!validateNewPassword(password, confirmation)) return;
+    if (screen !== 'profile' || passwordForm.elements.password.readOnly || !validateNewPassword(password, confirmation)) return;
     const {error} = await client.auth.updateUser({password, current_password});
     if (screen !== 'profile') return;
     if (error) return say(error.message);
     passwordForm.reset();
-    setPasswordVisibility(false);
+    setProfileFieldEditing(passwordForm, false);
     showProfileEmail({email: currentEmail});
-    say('Password changed.');
+    say('Password successfully changed.', true);
   });
   submitAccountForm(emailForm, async ({current_password, email}) => {
+    if (screen !== 'profile' || emailForm.elements.email.readOnly) return;
     email = email.trim();
     if (email.toLowerCase() === currentEmail.toLowerCase()) return say('Enter a different email address.');
     const {error} = await withCurrentPassword(currentEmail, current_password,
@@ -1248,8 +1434,10 @@ function setupProfileSettings() {
     if (screen !== 'profile') return;
     if (error) return say(error.message);
     emailForm.reset();
+    emailForm.elements.email.value = currentEmail;
+    setProfileFieldEditing(emailForm, false);
     showProfileEmail({email: currentEmail, pending_email: email});
-    say('Check your new inbox to confirm the email change.');
+    say('Confirmation email sent. Confirm your new address to finish changing it.', true);
   });
 }
 
@@ -1440,7 +1628,7 @@ function renderDirectory(data, accounts) {
     const row = body.insertRow();
     if (accounts) row.insertCell().textContent = person.email;
     row.insertCell().textContent = person.full;
-    row.insertCell().textContent = person.nickname || '—';
+    row.insertCell().append(person.nickname ? displayName(person) : '—');
     if (accounts) {
       row.insertCell().textContent = person.roles.map(role => views[role]).join(', ') || 'None';
       if (!person.verified) {

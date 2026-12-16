@@ -69,7 +69,6 @@ th, td { text-align: left; vertical-align: top; padding: 9px 5px; border-bottom:
 .activity-filters { justify-content: flex-start; align-items: flex-end; flex-wrap: wrap; }
 .activity-filters label { margin: 0; }
 .activity-date { display: flex; gap: 4px; align-items: flex-end; }
-#backToGlance { margin-bottom: 12px; }
 .sheet > .toolbar { justify-content: flex-start; margin: 12px 0 0; }
 .sheet > h2 { margin: 0 0 12px; }
 #exportExcel { margin-bottom: 12px; }
@@ -99,9 +98,30 @@ small { display: block; font-size: .9rem; }
 #actionDialog { box-sizing: border-box; width: min(30rem, 94vw); max-height: 88vh; border: 1px solid #d9cfe3; border-radius: 12px; padding: 1.25rem; color: inherit; }
 #actionDialog::backdrop { background: rgb(21 14 33 / 55%); }
 #actionDialog h2 { margin-top: 0; }
-#commentList { max-height: 30vh; overflow: auto; }
-#commentList article { padding: .6rem 0; border-bottom: 1px solid #ddd4e6; }
-#commentList article p { white-space: pre-wrap; overflow-wrap: anywhere; }
+#communicationDialog { width: min(100% - 24px, 560px); max-height: calc(100dvh - 24px); }
+.communication-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.communication-header h2 { margin: 0; overflow-wrap: anywhere; }
+#messageList { display: flex; flex-direction: column; gap: 12px; overflow: auto; max-height: 45dvh; padding: 12px 2px; }
+.message { width: fit-content; max-width: 84%; min-width: 0; }
+.message-own { align-self: flex-end; }
+.message-own .message-meta { text-align: right; }
+.message-meta { color: #575164; font-size: .85rem; overflow-wrap: anywhere; }
+.message-meta small { display: block; }
+.message-bubble {
+  margin: 4px 0 0; padding: 9px 12px; border-radius: 12px; background: #eeeaf1;
+  color: #242032; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.message-own .message-bubble { background: #6038a4; color: white; }
+#messageForm { max-width: none; margin: 0; padding: 12px 0 0; border: 0; }
+#messageForm .editor-buttons { align-items: end; }
+#messageForm .editor-buttons label { margin: 0; min-width: 0; flex: 1; }
+#communicationError:empty { display: none; }
+.communicate-button { position: relative; justify-self: start; }
+.unread-messages {
+  position: absolute; top: -8px; right: -8px; min-width: 22px; padding: 2px 5px;
+  border: 2px solid white; border-radius: 999px; background: #a51936; color: white;
+  font-size: .75rem; font-weight: 700; line-height: 1.2; text-align: center;
+}
 
 header { position: sticky; top: 0; z-index: 4; align-items: center; }
 .brand { flex: 1; }
@@ -162,13 +182,26 @@ header { position: sticky; top: 0; z-index: 4; align-items: center; }
 }
 .status-icon.changing { color: #ffbe00; font-size: 38px; background: transparent; }
 #profileSettings { display: grid; gap: 12px; }
-#backProfile { justify-self: start; }
-#profileSettings details { background: white; border: 1px solid #d9cfe3; border-radius: 10px; }
-#profileSettings summary { padding: 12px; font-weight: bold; cursor: pointer; }
-#profileSettings details form { border: 0; }
-#profileSettings h2 { margin: 0; }
-.password-entry { display: flex; gap: 8px; }
-.password-entry input { min-width: 0; flex: 1; }
+#profileSettings > .sheet { width: 100%; max-width: 520px; margin: 0; }
+#profileSettings h2 { margin: 0 0 16px; }
+#profileSettings section form { max-width: none; padding: 0; border: 0; margin: 0 0 12px; }
+#profileSettings section form:last-child { margin-bottom: 0; }
+.profile-field label { margin: 0 0 4px; font-weight: 600; }
+.profile-entry { display: flex; gap: 8px; }
+.profile-entry input { min-width: 0; flex: 1; margin: 0; }
+.profile-entry input:read-only { background: #f5f2f8; }
+.profile-field [data-extra] { margin-top: 12px; display: grid; gap: 8px; }
 #profilePassword input:disabled { background: #e6e3ea; }
 #forgotPassword a, #resetPassword a { align-self: center; }
 #deleteAccountEmail { overflow-wrap: anywhere; }
+#notice.success { color: #15643b; font-weight: 650; }
+#brandHome { color: inherit; text-decoration: none; }
+#brandHome:hover { text-decoration: underline; }
+#home { color: white; white-space: nowrap; }
+.inline-link {
+  padding: 0; min-height: 0; background: transparent; border: 0; color: #6038a4;
+  text-decoration: underline; font-weight: inherit; overflow-wrap: anywhere;
+}
+.driver-item-status { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.job-clock { color: #1958a6; font-size: 1.1rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.job-notes { white-space: pre-wrap; }

@@ -6,16 +6,15 @@
 <link rel="stylesheet" href="style.css">
 <main>
   <header>
-    <details id="profiles" hidden><summary aria-label="Switch profile"></summary><div></div></details><div class="brand"><h1>AU Dispatch Hub</h1><p id="screen" tabindex="-1">Staff sign-in</p></div>
+    <details id="profiles" hidden><summary aria-label="Switch profile"></summary><div></div></details><div class="brand"><h1><a href="?" id="brandHome">AU Dispatch Hub</a></h1><p id="screen" tabindex="-1">Staff sign-in</p></div>
     <div class="header-controls">
-    <button type="button" id="home" hidden>Home</button>
+    <button type="button" id="home" class="secondary" hidden>Back <span aria-hidden="true">↶</span></button>
     <button type="button" id="glanceMenu" class="secondary" hidden>At a Glance</button>
     <details id="accountMenu" hidden>
       <summary aria-label="Account menu"><span aria-hidden="true">☰</span></summary>
       <div class="menu-panel">
         <button id="tools" hidden>Manager tools</button>
         <button type="button" id="recentMenu" class="secondary" hidden>Recent requests</button>
-        <button type="button" id="changeName" class="secondary" hidden>Change display name</button>
         <button type="button" id="manageProfile" class="secondary" hidden>Manage Profile</button>
         <button type="button" id="logout" class="secondary">Sign out</button>
       </div>
@@ -53,13 +52,13 @@
       <label><input type="checkbox" value="post"> Officer</label>
     </fieldset>
     <button>Request account</button>
-    <button type="button" id="backLogin" class="secondary">Back to sign in</button>
+    <button type="button" id="backLogin" class="secondary">Back to sign in <span aria-hidden="true">↶</span></button>
   </form>
   <form id="forgotPassword" hidden>
     <label>Email<input name="email" type="email" autocomplete="email" required></label>
     <div class="editor-buttons">
       <button>Send reset link</button>
-      <a href="?">Back to sign in</a>
+      <a href="?">Back to sign in <span aria-hidden="true">↶</span></a>
     </div>
   </form>
   <form id="resetPassword" hidden>
@@ -72,48 +71,57 @@
     </div>
   </form>
   <section id="profileSettings" hidden>
-    <button type="button" class="secondary" id="backProfile">Back</button>
-    <form id="profileNames">
-      <h2>Name</h2>
-      <label>First name<input name="first_name" autocomplete="given-name" maxlength="39" required></label>
-      <label>Last name<input name="last_name" autocomplete="family-name" maxlength="39" required></label>
-      <label>Nickname (optional)<input name="nickname" autocomplete="nickname" maxlength="80"></label>
-      <button>Save name</button>
-    </form>
-    <details>
-      <summary>Change Password</summary>
-      <form id="profilePassword">
-        <label>Current password<input name="current_password" type="password" autocomplete="current-password" required></label>
-        <label for="newPassword">New password</label>
-        <div class="password-entry">
-          <input id="newPassword" name="password" type="password" autocomplete="new-password" minlength="6" aria-describedby="profilePasswordRule" required>
-          <button type="button" class="secondary" id="revealPassword" aria-label="Show new password" aria-pressed="false">
-            <span aria-hidden="true">👁</span>
-          </button>
+    <section class="sheet">
+      <h2>Display options</h2>
+      <form class="profile-field" data-name="first_name">
+        <label for="first_name">First name</label>
+        <div class="profile-entry">
+          <input id="first_name" name="first_name" autocomplete="given-name" maxlength="39" required readonly>
+          <button type="button" class="secondary" data-edit>Change</button>
         </div>
-        <label>Confirm new password<input name="confirmation" type="password" autocomplete="new-password" required></label>
-        <p id="profilePasswordRule">Passwords must be at least 6 characters.</p>
-        <button>Change password</button>
       </form>
-    </details>
-    <details>
-      <summary>Change Email</summary>
-      <form id="profileEmail">
-        <p id="currentEmail"></p>
-        <p id="pendingEmail" hidden></p>
-        <label>New email<input name="email" type="email" autocomplete="email" required></label>
-        <label>Current password<input name="current_password" type="password" autocomplete="current-password" required></label>
-        <button>Send confirmation email</button>
+      <form class="profile-field" data-name="last_name">
+        <label for="last_name">Last name</label>
+        <div class="profile-entry">
+          <input id="last_name" name="last_name" autocomplete="family-name" maxlength="39" required readonly>
+          <button type="button" class="secondary" data-edit>Change</button>
+        </div>
       </form>
-    </details>
+      <form class="profile-field" data-name="nickname">
+        <label for="nickname">Nickname</label>
+        <div class="profile-entry">
+          <input id="nickname" name="nickname" autocomplete="nickname" maxlength="80" readonly>
+          <button type="button" class="secondary" data-edit>Change</button>
+        </div>
+      </form>
+    </section>
+    <form id="profilePassword" class="sheet profile-field">
+      <label for="newPassword">Password</label>
+      <div class="profile-entry">
+        <input id="newPassword" name="password" type="password" autocomplete="new-password" minlength="6" aria-describedby="profilePasswordRule" required readonly placeholder="••••••••">
+        <button type="button" class="secondary" id="revealPassword" aria-label="Show new password" aria-pressed="false" hidden>
+          <span aria-hidden="true">👁</span>
+        </button>
+        <button type="button" class="secondary" data-edit>Change</button>
+      </div>
+      <div data-extra hidden>
+        <label>Current password<input name="current_password" type="password" autocomplete="current-password" required disabled></label>
+        <label>Confirm new password<input name="confirmation" type="password" autocomplete="new-password" required disabled></label>
+      </div>
+      <p id="profilePasswordRule" hidden>Passwords must be at least 6 characters.</p>
+    </form>
+    <form id="profileEmail" class="sheet profile-field">
+      <label for="profileEmailAddress">Email</label>
+      <div class="profile-entry">
+        <input id="profileEmailAddress" name="email" type="email" autocomplete="email" required readonly>
+        <button type="button" class="secondary" data-edit>Change</button>
+      </div>
+      <div data-extra hidden>
+        <label>Current password<input name="current_password" type="password" autocomplete="current-password" required disabled></label>
+      </div>
+      <p id="pendingEmail" hidden></p>
+    </form>
   </section>
-  <form id="nameEditor" hidden>
-    <label>Display name<input name="displayName" maxlength="80" autocomplete="name" required></label>
-    <div class="editor-buttons">
-      <button>Save display name</button>
-      <button type="button" id="cancelName" class="secondary" hidden>Cancel</button>
-    </div>
-  </form>
   <section id="workspace" hidden>
     <p id="previewStatus" class="muted" hidden>Preview only. Job controls are disabled.</p>
     <section id="directory" class="sheet" hidden></section>
@@ -148,7 +156,6 @@
         <button id="submitJob"></button>
       </div>
     </form>
-    <button type="button" id="backToGlance" class="secondary" hidden>← Back to shift overview</button>
     <div id="activityFilters" class="toolbar activity-filters" hidden>
       <label>Shift
         <select id="activityShift">
@@ -183,8 +190,16 @@
       <div id="auditRecords"></div>
       <div id="activeBlocks"></div>
     </section>
+    <section id="otherJobs" hidden></section>
   </section>
 </main>
+<dialog id="informationDialog" aria-labelledby="informationTitle" aria-describedby="informationValue">
+  <form method="dialog">
+    <h2 id="informationTitle"></h2>
+    <p id="informationValue"></p>
+    <button class="secondary" autofocus>Close</button>
+  </form>
+</dialog>
 <dialog id="deleteAccountDialog" aria-labelledby="deleteAccountTitle" aria-describedby="deleteAccountEmail">
   <form method="dialog">
     <h2 id="deleteAccountTitle"></h2>
@@ -198,7 +213,6 @@
 <dialog id="actionDialog" aria-labelledby="dialogTitle">
   <form id="dialogForm">
     <h2 id="dialogTitle"></h2>
-    <div id="commentList"></div>
     <div id="commentFields" hidden>
       <label><span id="commentLabel">Comment</span><textarea id="commentBody" maxlength="1000" rows="3"></textarea></label>
       <label id="commentVisibilityLabel" hidden>Comment visibility<select id="commentVisibility">
@@ -209,6 +223,24 @@
     <p id="dialogError" role="alert"></p>
     <div class="entry-actions"><button type="button" class="secondary" id="dialogCancel" autofocus>Close</button><button id="dialogSubmit"></button></div>
   </form>
+</dialog>
+<dialog id="communicationDialog" aria-labelledby="communicationTitle">
+  <div class="communication-header">
+    <h2 id="communicationTitle"></h2>
+    <button type="button" class="secondary" id="closeCommunication" autofocus>Close</button>
+  </div>
+  <div id="messageList" role="log" aria-label="Job conversation" tabindex="0"></div>
+  <form id="messageForm" hidden>
+    <label>Message<textarea name="message" maxlength="1000" rows="2" required></textarea></label>
+    <div class="editor-buttons">
+      <label>Visibility<select name="visibility">
+        <option value="public">Public · Job participants and supervisory staff</option>
+        <option value="private">Private · Supervisors and admins only</option>
+      </select></label>
+      <button>Send</button>
+    </div>
+  </form>
+  <p id="communicationError" role="alert"></p>
 </dialog>
 <script type="module" src="app.js"></script>
 </html>

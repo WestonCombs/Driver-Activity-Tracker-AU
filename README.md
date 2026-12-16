@@ -49,8 +49,8 @@ The new migration requires the gateway for app data. On an existing installation
 
 Render can continue hosting the frontend as a **Static Site**. Leave Root Directory and Build Command blank, and set Publish Directory to `.`. Deploy the updated frontend. All four roles use the same site URL.
 
-- Sign in as Driver in two separate browser profiles or devices with the same credentials. Enter different names, start separate jobs, and verify each session can finish only its own job. Sign out of one profile and verify the other stays signed in. Tabs in the same browser profile share a Supabase session.
-- Sign in as Officer, enter a name, submit a request, change the name from the menu, and submit again. Verify the operator-facing activity records and Excel export show the names entered at creation time.
+- Sign in as Driver in two separate browser profiles or devices with the same credentials. Start separate jobs and verify each session can finish only its own job. Sign out of one profile and verify the other stays signed in. Tabs in the same browser profile share a Supabase session.
+- Sign in as Officer and submit a request. Use Manage Profile to change the nickname. Verify the activity records show the new nickname and clicking it reveals the registered full name.
 - Sign in as Supervisor and check the landing page, More Details, Excel export, dropdown manager and Officer/Driver previews. Sign in as Admin and confirm those features plus Audit Log.
 - From an Admin session on a different public IP, block a test Driver session and verify the Driver loses app access. Lift the block, reload the Driver page, and verify access returns. Repeat with a temporary IP ban from a separate test network.
 
@@ -89,4 +89,16 @@ Blocking denies protected requests immediately. The app checks access every five
 5. Deploy the updated Worker before deploying the frontend. With a test account, verify password reset, password changes, and the yellow email status before the new address is confirmed. Verify the old address still signs in while the change is pending, then confirm the new address and test sign-in with it.
 6. In **Manage roles**, verify that canceling a role change leaves the checkbox and the account's access unchanged. In **User management**, cancel each deletion prompt with a test account before testing a fully confirmed deletion and registering the same email again.
 
-Account deletion removes the Supabase identity and staff record and preserves job and audit history. The app records the deletion in the audit log. Existing accounts with a legacy display name enter their first and last names when they first save the Name form.
+Account deletion removes the Supabase identity and staff record and preserves job and audit history. The app records the deletion in the audit log.
+
+## Enable account display names and shared current jobs
+
+Run **supabase/profile-and-current-jobs.sql** after **account-management.sql** and before deploying the updated frontend. This migration uses the existing Worker routes.
+
+Sign in as two drivers. Claim a request with the first driver and check that the first driver sees the running timer and can finish the job. The second driver should see it under **Current jobs** with requested and claimed times and no timer or finish action. Open a nickname and a time on the job card, then complete the job and check the Finished timestamp in history.
+
+## Enable job communication
+
+Run **supabase/job-communication.sql** after **profile-and-current-jobs.sql**. Deploy the updated Cloudflare Worker before deploying the frontend so it accepts the read-receipt endpoint. Existing comments remain in their job conversations.
+
+Open the same job as the requester and assigned driver. Send a public message and check that the other participant sees an unread count on **Communicate**. Open the conversation and check that the count clears after the messages are shown. Verify that a private message stays hidden from the other ordinary participant, then finish the job with a comment and check that it appears in the conversation.
