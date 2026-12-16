@@ -79,3 +79,14 @@ If you already applied the original job-comments migration, run supabase/job-com
 For a new Admin, create an auto-confirmed Auth user in Supabase and insert its staff row with role `admin`. For an existing staff member, update the role in Supabase. Admins bypass the app approval checks and are excluded from both management tables. Never grant admin through user metadata.
 
 Blocking denies protected requests immediately. The app checks access every five seconds while running and signs out blocked users. Suspended tabs may take longer. Unblocking requires a new login for revoked sessions.
+
+## Enable account management and password recovery
+
+1. Run **supabase/account-management.sql** in the Supabase SQL Editor after **accounts.sql**.
+2. In Supabase Auth, keep email confirmation enabled and turn off **Secure email change** so the confirmation goes to the new address. Use the **Change Email Address** template with a link to `{{ .ConfirmationURL }}`.
+3. Set the minimum password length to **6** with no required character classes or leaked-password filter. Enable **Require current password** for password updates and leave the separate **Require reauthentication when changing password** setting disabled. The reset flow uses a recovery session.
+4. Paste **supabase/reset-password.html** into the **Reset Password** email template. Keep SMTP enabled and allow the deployed app URL as a redirect.
+5. Deploy the updated Worker before deploying the frontend. With a test account, verify password reset, password changes, and the yellow email status before the new address is confirmed. Verify the old address still signs in while the change is pending, then confirm the new address and test sign-in with it.
+6. In **Manage roles**, verify that canceling a role change leaves the checkbox and the account's access unchanged. In **User management**, cancel each deletion prompt with a test account before testing a fully confirmed deletion and registering the same email again.
+
+Account deletion removes the Supabase identity and staff record and preserves job and audit history. The app records the deletion in the audit log. Existing accounts with a legacy display name enter their first and last names when they first save the Name form.

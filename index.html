@@ -16,6 +16,7 @@
         <button id="tools" hidden>Manager tools</button>
         <button type="button" id="recentMenu" class="secondary" hidden>Recent requests</button>
         <button type="button" id="changeName" class="secondary" hidden>Change display name</button>
+        <button type="button" id="manageProfile" class="secondary" hidden>Manage Profile</button>
         <button type="button" id="logout" class="secondary">Sign out</button>
       </div>
     </details>
@@ -37,13 +38,15 @@
     <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
     <button>Sign in</button>
     <button type="button" class="secondary" id="register">Register</button>
+    <a href="?page=forgot-password">Forgot password?</a>
   </form>
   <form id="signup" hidden>
     <label>First name<input name="first_name" autocomplete="given-name" maxlength="39" required></label>
     <label>Last name<input name="last_name" autocomplete="family-name" maxlength="39" required></label>
     <label>Nickname (optional)<input name="nickname" autocomplete="nickname" maxlength="80" placeholder="Display name"></label>
     <label>Work email<input name="email" type="email" autocomplete="email" required></label>
-    <label>Password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label>Password<input name="password" type="password" autocomplete="new-password" minlength="6" aria-describedby="signupPasswordRule" required></label>
+    <p id="signupPasswordRule">Passwords must be at least 6 characters.</p>
     <fieldset><legend>Requested roles</legend>
       <label><input type="checkbox" value="supervisor"> Supervisor</label>
       <label><input type="checkbox" value="driver"> Driver</label>
@@ -52,6 +55,58 @@
     <button>Request account</button>
     <button type="button" id="backLogin" class="secondary">Back to sign in</button>
   </form>
+  <form id="forgotPassword" hidden>
+    <label>Email<input name="email" type="email" autocomplete="email" required></label>
+    <div class="editor-buttons">
+      <button>Send reset link</button>
+      <a href="?">Back to sign in</a>
+    </div>
+  </form>
+  <form id="resetPassword" hidden>
+    <label>New password<input name="password" type="password" autocomplete="new-password" minlength="6" aria-describedby="resetPasswordRule" required></label>
+    <label>Confirm new password<input name="confirmation" type="password" autocomplete="new-password" required></label>
+    <p id="resetPasswordRule">Passwords must be at least 6 characters.</p>
+    <div class="editor-buttons">
+      <button>Reset password</button>
+      <a href="?page=forgot-password">Request a new link</a>
+    </div>
+  </form>
+  <section id="profileSettings" hidden>
+    <button type="button" class="secondary" id="backProfile">Back</button>
+    <form id="profileNames">
+      <h2>Name</h2>
+      <label>First name<input name="first_name" autocomplete="given-name" maxlength="39" required></label>
+      <label>Last name<input name="last_name" autocomplete="family-name" maxlength="39" required></label>
+      <label>Nickname (optional)<input name="nickname" autocomplete="nickname" maxlength="80"></label>
+      <button>Save name</button>
+    </form>
+    <details>
+      <summary>Change Password</summary>
+      <form id="profilePassword">
+        <label>Current password<input name="current_password" type="password" autocomplete="current-password" required></label>
+        <label for="newPassword">New password</label>
+        <div class="password-entry">
+          <input id="newPassword" name="password" type="password" autocomplete="new-password" minlength="6" aria-describedby="profilePasswordRule" required>
+          <button type="button" class="secondary" id="revealPassword" aria-label="Show new password" aria-pressed="false">
+            <span aria-hidden="true">👁</span>
+          </button>
+        </div>
+        <label>Confirm new password<input name="confirmation" type="password" autocomplete="new-password" required></label>
+        <p id="profilePasswordRule">Passwords must be at least 6 characters.</p>
+        <button>Change password</button>
+      </form>
+    </details>
+    <details>
+      <summary>Change Email</summary>
+      <form id="profileEmail">
+        <p id="currentEmail"></p>
+        <p id="pendingEmail" hidden></p>
+        <label>New email<input name="email" type="email" autocomplete="email" required></label>
+        <label>Current password<input name="current_password" type="password" autocomplete="current-password" required></label>
+        <button>Send confirmation email</button>
+      </form>
+    </details>
+  </section>
   <form id="nameEditor" hidden>
     <label>Display name<input name="displayName" maxlength="80" autocomplete="name" required></label>
     <div class="editor-buttons">
@@ -130,6 +185,16 @@
     </section>
   </section>
 </main>
+<dialog id="deleteAccountDialog" aria-labelledby="deleteAccountTitle" aria-describedby="deleteAccountEmail">
+  <form method="dialog">
+    <h2 id="deleteAccountTitle"></h2>
+    <p id="deleteAccountEmail"></p>
+    <div class="editor-buttons">
+      <button value="no" class="secondary" autofocus>No</button>
+      <button value="yes">Yes</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="actionDialog" aria-labelledby="dialogTitle">
   <form id="dialogForm">
     <h2 id="dialogTitle"></h2>

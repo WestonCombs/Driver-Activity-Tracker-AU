@@ -68,6 +68,10 @@ let nameReturnScreen;
 let auditPage = 0;
 let selectedBlock;
 let loadedSessionId;
+let profileReturn;
+const appUrl = window.location.origin + window.location.pathname;
+let recoveryToken = new URLSearchParams(window.location.hash.slice(1)).get('recovery_token');
+let recoveryAuth;
 const accountMenu = get('accountMenu');
 const menuButton = accountMenu.querySelector('summary');
 const optionManager = get('optionManager');
@@ -136,6 +140,7 @@ function syncEditorOptions(reset = false) {
 }
 
 async function showView(role, nextScreen = role === 'operations' ? 'glance' : role, selection = currentSelection()) {
+  closeProfileSettings();
   const keepEntry = role === viewRole && (nextScreen === 'recent' || screen === 'recent');
   viewRole = role;
   screen = nextScreen;
@@ -682,6 +687,7 @@ async function refresh() {
     return;
   }
   if (!screen || !viewRole) return;
+  if (screen === 'profile') return;
   if (screen === 'accounts' || screen === 'roles') return refreshDirectory(current);
   if (screen === 'audit') {
     await refreshAudit(current);
@@ -809,6 +815,8 @@ function sessionId(session) {
 
 async function showSession(session) {
   if (dialog.open) dialog.close();
+  if (get('deleteAccountDialog').open) get('deleteAccountDialog').close();
+  closeProfileSettings();
   const current = ++generation;
   loadedSessionId = sessionId(session);
   profile = null;
@@ -828,7 +836,8 @@ async function showSession(session) {
   closeMenus();
   activeProfile = null;
   get('directory').replaceChildren();
-  for (const id of ['home','tools','drawer','signup','profiles','recentMenu','changeName','moreDetails','auditPanel'])
+  for (const id of ['home','tools','drawer','signup','profiles','recentMenu','changeName','moreDetails','auditPanel',
+    'manageProfile','glanceMenu','forgotPassword','resetPassword'])
     get(id).hidden = true;
   nameEditor.hidden = true;
   exportButton.hidden = true;
@@ -837,6 +846,18 @@ async function showSession(session) {
   editor.hidden = true;
   get('screen').textContent = 'Staff sign-in';
   entry.reset();
+  if (recoveryToken || recoveryAuth) {
+    get('login').hidden = accountMenu.hidden = true;
+    get('resetPassword').hidden = false;
+    get('screen').textContent = 'Reset password';
+    return;
+  }
+  if (!session && new URLSearchParams(window.location.search).get('page') === 'forgot-password') {
+    get('login').hidden = true;
+    get('forgotPassword').hidden = false;
+    get('screen').textContent = 'Forgot password';
+    return;
+  }
   if (!session) return;
   get('screen').textContent = 'Checking account…';
   entry.hidden = true;
@@ -850,6 +871,7 @@ async function showSession(session) {
     return;
   }
   profile = data;
+  get('manageProfile').hidden = false;
   say('');
   if (!profile.name && !elevated()) {
     editName(true);
@@ -885,6 +907,8 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     say(error ? error.message : 'Signed out.');
   };
   setupAccounts();
+  setupProfileSettings();
+  setupPasswordRecovery();
   const navigate = (nextScreen, selection) => {
     if (!elevated() || (nextScreen === 'audit' && profile.role !== 'admin')) return;
     accountMenu.open = false;
@@ -1048,6 +1072,187 @@ function closeMenus() {
   document.querySelector('.choices')?.remove();
 }
 
+function temporaryAuth() {
+  return createClient(supabaseUrl, supabasePublishableKey, {
+    auth: {persistSession: false, autoRefreshToken: false, detectSessionInUrl: false,
+      storageKey: 'tracker-temporary-auth'}
+  }).auth;
+}
+
+function submitAccountForm(form, submit) {
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const button = form.querySelector('button[type=submit], button:not([type])');
+    if (button.disabled) return;
+    button.disabled = true;
+    say('');
+    try {
+      await submit(Object.fromEntries(new FormData(form)));
+    } catch {
+      say('Could not complete the request. Try again.');
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+
+function validateNewPassword(password, confirmation) {
+  if (Array.from(password).length < 6) {
+    say('Passwords must be at least 6 characters.');
+    return false;
+  }
+  if (confirmation !== undefined && password !== confirmation) {
+    say('The new passwords do not match.');
+    return false;
+  }
+  return true;
+}
+
+function setupPasswordRecovery() {
+  submitAccountForm(get('forgotPassword'), async ({email}) => {
+    const {error} = await client.auth.resetPasswordForEmail(email.trim(), {redirectTo: appUrl});
+    if (error && error.code !== 'user_not_found') return say(error.message);
+    get('forgotPassword').reset();
+    say('If an account exists for that email, check its inbox for a password reset link.');
+  });
+  submitAccountForm(get('resetPassword'), async ({password, confirmation}) => {
+    if ((!recoveryToken && !recoveryAuth) || !validateNewPassword(password, confirmation)) return;
+    if (!recoveryAuth) {
+      const auth = temporaryAuth();
+      const {data, error} = await auth.verifyOtp({token_hash: recoveryToken, type: 'recovery'});
+      if (error || !data.session) return say('This reset link is invalid or expired. Request a new link.');
+      recoveryAuth = auth;
+    }
+    const {error} = await recoveryAuth.updateUser({password});
+    if (error) return say(error.message);
+    await recoveryAuth.signOut({scope: 'local'});
+    recoveryAuth = null;
+    recoveryToken = null;
+    get('resetPassword').reset();
+    window.history.replaceState(null, '', appUrl);
+    const {data} = await client.auth.getSession();
+    await showSession(data.session);
+    say('Password reset.');
+  });
+}
+
+function setPasswordVisibility(visible) {
+  const fields = get('profilePassword').elements;
+  fields.password.type = visible ? 'text' : 'password';
+  if (visible) fields.confirmation.value = '';
+  fields.confirmation.disabled = visible;
+  fields.confirmation.required = !visible;
+  const toggle = get('revealPassword');
+  toggle.setAttribute('aria-pressed', String(visible));
+  toggle.setAttribute('aria-label', visible ? 'Hide new password' : 'Show new password');
+}
+
+function closeProfileSettings() {
+  const settings = get('profileSettings');
+  if (settings.hidden) return;
+  settings.hidden = true;
+  settings.querySelectorAll('form').forEach(form => form.reset());
+  settings.querySelectorAll('details').forEach(section => { section.open = false; });
+  setPasswordVisibility(false);
+}
+
+function showProfileEmail(settings) {
+  get('currentEmail').textContent = 'Current email: ' + settings.email;
+  get('pendingEmail').hidden = !settings.pending_email;
+  get('pendingEmail').textContent = settings.pending_email
+    ? 'Awaiting confirmation at ' + settings.pending_email + '.' : '';
+}
+
+async function withCurrentPassword(email, password, update) {
+  const person = profile;
+  const auth = temporaryAuth();
+  const {data, error} = await auth.signInWithPassword({email, password});
+  if (error) return {error};
+  try {
+    if (profile !== person || screen !== 'profile' || data.user?.id !== person.id) {
+      return {error: {message: 'Open Manage Profile again and retry.'}};
+    }
+    return await update(auth);
+  } finally {
+    await auth.signOut({scope: 'local'});
+  }
+}
+
+function setupProfileSettings() {
+  const settings = get('profileSettings');
+  const names = get('profileNames');
+  const passwordForm = get('profilePassword');
+  const emailForm = get('profileEmail');
+  let currentEmail;
+  get('manageProfile').onclick = async () => {
+    if (!profile || screen === 'profile') return;
+    closeMenus();
+    const person = profile;
+    const role = viewRole;
+    const previous = screen;
+    const {data, error} = await client.rpc('tracker_profile');
+    if (profile !== person || viewRole !== role || screen !== previous) return;
+    if (error) return say(error.message);
+    profileReturn = {role, screen: previous, selection: activitySelection};
+    ++generation;
+    screen = 'profile';
+    nameEditor.hidden = get('workspace').hidden = true;
+    for (const id of ['home','tools','drawer','profiles','recentMenu','changeName','glanceMenu']) get(id).hidden = true;
+    for (const field of ['first_name','last_name','nickname']) names.elements[field].value = data[field] ?? '';
+    currentEmail = data.email;
+    showProfileEmail(data);
+    settings.hidden = false;
+    say('');
+    get('screen').textContent = 'Manage Profile';
+    get('screen').focus();
+  };
+  get('backProfile').onclick = () => {
+    if (!profile || screen !== 'profile') return;
+    closeProfileSettings();
+    say('');
+    if (profileReturn.role) {
+      return showView(profileReturn.role, profileReturn.screen, profileReturn.selection);
+    }
+    if (!profile.name && !elevated()) {
+      screen = null;
+      return editName(true);
+    }
+    return openStaffView();
+  };
+  get('revealPassword').onclick = () => setPasswordVisibility(passwordForm.elements.password.type === 'password');
+  submitAccountForm(names, async ({first_name, last_name, nickname}) => {
+    const person = profile;
+    const {data, error} = await client.rpc('update_tracker_profile', {
+      p_first_name: first_name, p_last_name: last_name, p_nickname: nickname
+    });
+    if (profile !== person) return;
+    if (error) return say(error.message);
+    profile = data;
+    say('Name saved.');
+  });
+  submitAccountForm(passwordForm, async ({current_password, password, confirmation}) => {
+    if (!validateNewPassword(password, confirmation)) return;
+    const {error} = await client.auth.updateUser({password, current_password});
+    if (screen !== 'profile') return;
+    if (error) return say(error.message);
+    passwordForm.reset();
+    setPasswordVisibility(false);
+    showProfileEmail({email: currentEmail});
+    say('Password changed.');
+  });
+  submitAccountForm(emailForm, async ({current_password, email}) => {
+    email = email.trim();
+    if (email.toLowerCase() === currentEmail.toLowerCase()) return say('Enter a different email address.');
+    const {error} = await withCurrentPassword(currentEmail, current_password,
+      auth => auth.updateUser({email}, {emailRedirectTo: appUrl}));
+    if (screen !== 'profile') return;
+    if (error) return say(error.message);
+    emailForm.reset();
+    showProfileEmail({email: currentEmail, pending_email: email});
+    say('Check your new inbox to confirm the email change.');
+  });
+}
+
 function setupAccounts() {
   const signup = get('signup');
   function registration(open) {
@@ -1076,13 +1281,14 @@ function setupAccounts() {
     const first_name = fields.get('first_name').trim();
     const last_name = fields.get('last_name').trim();
     if (!first_name || !last_name || !roles.length) return say('Enter both names and choose at least one role.');
+    if (!validateNewPassword(fields.get('password'))) return;
     const button = signup.querySelector('button');
     button.disabled = true;
     try {
       const {error} = await client.auth.signUp({
         email: fields.get('email').trim(), password: fields.get('password'),
         options: {data: {first_name, last_name, nickname: fields.get('nickname').trim(), roles},
-          emailRedirectTo: window.location.origin + window.location.pathname}
+          emailRedirectTo: appUrl}
       });
       if (signup.hidden) return;
       if (error) return say(error.message);
@@ -1140,11 +1346,34 @@ function changeStaff(person, action, roles = null) {
 
 function statusIcon(state, label, handler) {
   const icon = node(handler ? 'button' : 'span',
-    {approved:'✓', pending:'○', blocked:'⊘', missing:'×'}[state], 'status-icon ' + state);
+    {approved:'✓', pending:'○', changing:'●', blocked:'⊘', missing:'×'}[state], 'status-icon ' + state);
   icon.title = label;
   icon.setAttribute('aria-label', label);
   if (handler) icon.onclick = handler;
   return icon;
+}
+
+function confirmDeletion(question, email) {
+  const prompt = get('deleteAccountDialog');
+  get('deleteAccountTitle').textContent = question;
+  get('deleteAccountEmail').textContent = email;
+  prompt.returnValue = '';
+  return new Promise(resolve => {
+    prompt.addEventListener('close', () => resolve(prompt.returnValue === 'yes'), {once: true});
+    prompt.showModal();
+  });
+}
+
+async function deleteAccount(person) {
+  if (busy || profile?.role !== 'admin' || screen !== 'accounts') return;
+  const actor = profile;
+  if (!await confirmDeletion('Are you sure you want to delete this account?', person.email)) return;
+  if (profile !== actor || screen !== 'accounts') return;
+  if (!await confirmDeletion('ARE YOU SURE? This will permanently delete the account.', person.email)) return;
+  if (profile !== actor || screen !== 'accounts') return;
+  await save(() => client.rpc('delete_tracker_account', {
+    p_id: person.id, p_revision: person.revision, p_email: person.email
+  }), 'Account deleted.');
 }
 
 function approvalCell(cell, person) {
@@ -1198,6 +1427,7 @@ function renderDirectory(data, accounts) {
     th.append(button);
     header.append(th);
   }
+  if (accounts) header.append(node('th', 'Delete Account'));
   const value = person => {
     if (sortField === 'approved') return person.blocked ? 'blocked' : person.approved ? 'approved' : 'pending';
     if (sortField in views) return String(person.roles.includes(sortField));
@@ -1216,10 +1446,17 @@ function renderDirectory(data, accounts) {
       if (!person.verified) {
         row.insertCell().append(statusIcon('missing','Email unconfirmed'));
         row.insertCell().append(statusIcon('missing','Waiting for email confirmation'));
-        continue;
+      } else {
+        row.insertCell().append(person.email_change_pending
+          ? statusIcon('changing','New email awaiting confirmation')
+          : statusIcon('approved','Email confirmed'));
+        approvalCell(row.insertCell(), person);
       }
-      row.insertCell().append(statusIcon('approved','Email confirmed'));
-      approvalCell(row.insertCell(), person);
+      const remove = node('button', 'Delete Account', 'delete-account');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', 'Delete Account for ' + person.email);
+      remove.onclick = () => deleteAccount(person);
+      row.insertCell().append(remove);
     } else {
       for (const role of ['supervisor','driver','post']) {
         const box = node('input');
@@ -1233,7 +1470,11 @@ function renderDirectory(data, accounts) {
           else roles.delete(role);
           box.checked = !box.checked;
           if (busy) return;
-          if (!roles.size && !confirm('Remove all app access for ' + person.full + '?')) return;
+          let change = box.checked ? 'removing the ' : 'adding the ';
+          change += views[role] + ' role ' + (box.checked ? 'from ' : 'for ') + person.full + '.';
+          if (!roles.size) change += ' This removes all app access.';
+          else if (role === 'supervisor' && !box.checked) change += ' This also grants Driver and Officer access.';
+          if (!confirm('You are ' + change + '\n\nAre you sure you want to make this change?')) return;
           changeStaff(person, 'roles', [...roles]);
         };
         row.insertCell().append(box);
