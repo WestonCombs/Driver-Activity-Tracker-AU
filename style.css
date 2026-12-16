@@ -6,7 +6,6 @@ header { display: flex; align-items: flex-start; justify-content: space-between;
 h1 { font-size: clamp(1.4rem, 4vw, 2rem); }
 h1, header p { margin: 0; }
 header p { margin-top: 4px; }
-#roleLabel { font-size: .65em; }
 .header-controls { display: flex; align-items: center; gap: 8px; }
 #home { background: transparent; border-color: currentColor; }
 h2 { font-size: 1.22rem; }
@@ -103,3 +102,53 @@ small { display: block; font-size: .9rem; }
 #commentList { max-height: 30vh; overflow: auto; }
 #commentList article { padding: .6rem 0; border-bottom: 1px solid #ddd4e6; }
 #commentList article p { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+header { position: sticky; top: 0; z-index: 4; align-items: center; }
+.brand { flex: 1; }
+#profiles { position: relative; }
+#profiles summary, #profiles button {
+  display: flex; align-items: center; gap: 6px; cursor: pointer;
+  padding: 3px 8px; border: 1px solid #ffffff70; border-radius: 8px;
+}
+#profiles summary { font-size: 1.5rem; }
+#profiles summary::-webkit-details-marker { display: none; }
+#profiles img { width: 54px; height: 54px; object-fit: contain; }
+#profiles div, #drawer nav, .choices {
+  background: white; padding: 10px; border-radius: 10px;
+  box-shadow: 0 6px 25px #25154038; display: grid; gap: 6px;
+}
+#profiles div { position: absolute; top: calc(100% + 6px); left: 0; }
+#profiles button:hover, #drawer nav button:hover { background: #402273; }
+#drawer { position: fixed; left: 0; top: 40%; z-index: 5; transform: translateX(-100%); transition: transform .22s; }
+#drawer.expanded { transform: translateX(0); }
+#toggleTools { position: absolute; left: 100%; border-radius: 0 10px 10px 0; font-size: 12px; padding: 4px; }
+#drawer nav { width: min(230px, 82vw); max-height: 55vh; overflow: auto; }
+#drawer nav strong { padding: 8px; }
+#signup fieldset { border: 1px solid #d9cfe3; border-radius: 8px; margin: 0 0 16px; }
+#signup fieldset label { display: flex; align-items: center; gap: 8px; }
+#signup input[type=checkbox], #directory input {
+  width: 21px; height: 21px; min-height: 0; margin: 0; accent-color: #6038a4;
+}
+#directory { overflow: auto; padding: 10px; }
+#directory table { table-layout: auto; min-width: 600px; }
+#directory th button { font-size: .9rem; color: #452676; background: transparent; border: 0; font-weight: bold; }
+#directory td { text-align: center; padding: 12px 6px; overflow-wrap: anywhere; }
+#directory input { margin: auto; }
+.approval { position: relative; }
+.choices { position: absolute; bottom: 84%; right: 4px; display: flex; z-index: 1; }
+.status-icon {
+  display: inline-grid; place-items: center; font: bold 25px/1 system-ui;
+  width: 38px; min-height: 38px; padding: 0; border: none; border-radius: 9px; color: white;
+}
+.status-icon.approved { background: #008626; }
+.status-icon.blocked, .status-icon.missing { background: #cc0808; }
+.status-icon.pending { background: #ffbe00; font-size: 32px; }
+@media (max-width: 650px) {
+  header { flex-wrap: wrap; gap: 6px; }
+  .brand { min-width: 130px; }
+  .brand h1 { font-size: 1rem; }
+  #profiles img { width: 42px; height: 42px; }
+  .header-controls { margin-left: auto; }
+}
+
+#directory label input { display: inline-block; vertical-align: middle; margin: 0 6px; }
