@@ -281,49 +281,133 @@ main:has(> :is(#profileSettings, .access-card):not([hidden])) > header { backgro
 .driver-item-status { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .job-clock { color: #1958a6; font-size: 1.1rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .job-notes { white-space: pre-wrap; }
+.profile-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+#dispatchPostPicker { position: relative; width: fit-content; margin-top: 6px; }
+#dispatchPostSummary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 9px;
+  border: 1px solid #ffffff75;
+  border-radius: 6px;
+  font-size: .84rem;
+  cursor: pointer;
+  list-style: none;
+}
+#dispatchPostSummary::after { content: "▾"; }
+#dispatchPostSummary::-webkit-details-marker { display: none; }
+#dispatchPostChoices {
+  display: grid;
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: min(220px, 65vw);
+  padding: 6px;
+  background: #6039a4;
+  border: 1px solid #a487cb;
+  border-radius: 8px;
+  box-shadow: 0 5px 16px #241c3240;
+}
+#dispatchPostChoices button { text-align: left; border: 0; }
+#dispatchPostChoices button:hover, #dispatchPostChoices button[aria-pressed="true"] { background: #402273; }
+#dispatchPostChoices p { margin: 6px; }
+#patrolPostError { color: #a22c43; }
+
 /* Option & Field Management */
+main:has(#optionManager:not([hidden])) {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 15px 20px 24px;
+  font: 15px/1.5 "Segoe UI", sans-serif;
+  color: #211b36;
+}
+html:has(#optionManager:not([hidden])) { background: #f5f2fa; }
+main:has(#optionManager:not([hidden])) header { background: #6039a4; border-radius: 14px; }
+main:has(#optionManager:not([hidden])) #screen { display: none; }
+#optionManager { padding: 4px 8px 0; }
+#optionManager h2, #optionManager h3, #optionManager p { margin: 0; }
+#optionManager h2 { font-size: clamp(24px, 4vw, 32px); letter-spacing: -1px; margin: 3px 0 4px; }
+#optionManager h3 { font-size: 20px; }
+#optionManager p, #optionManager small { color: #655f77; }
+#optionManager small { font-size: 13px; }
+#optionPosition strong { color: #6039a4; }
 #optionTabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
+  align-items: center;
+  gap: 18px;
+  margin-top: 18px;
   border-bottom: 1px solid #d9d2e6;
 }
 #optionTabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 8px;
   color: #635c75;
-  background: transparent;
+  background: none;
   border: 0;
   border-bottom: 3px solid transparent;
   border-radius: 0;
 }
-#optionTabs button[aria-pressed="true"] {
-  border-bottom-color: #6039a4;
-  color: #6039a4;
+#optionTabs svg {
+  width: 21px;
+  height: 21px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
 }
+#optionTabs button[aria-pressed="true"] { border-bottom-color: #6039a4; color: #6039a4; }
 #optionTabs button:last-child { margin-left: auto; }
 .option-grid {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  align-items: start;
+  grid-template-columns: 39% minmax(0,1fr);
   gap: 20px;
   margin: 20px 0;
 }
 .option-panel {
-  background: white;
   min-width: 0;
+  background: white;
   border: 1px solid #ded7eb;
   border-radius: 14px;
-  padding: 20px;
+  padding: 22px;
+  box-shadow: 0 3px 10px #37235a06;
 }
-#optionEditor { max-width: none; }
-.option-toolbar {
+#optionEditor { max-width: none; margin: 0; }
+.option-toolbar, .option-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
 }
-.option-toolbar h3, #optionEditorTitle { margin: 0; }
-#optionSearch { width: 100%; }
+#optionManager button, #optionManager input, #optionManager textarea { font: inherit; }
+#optionManager #addOption, #optionManager #saveOption {
+  border: 1px solid #6039a4;
+  border-radius: 8px;
+  background: #6039a4;
+  padding: 10px 13px;
+  font-weight: 600;
+}
+#optionManager #addOption:hover, #optionManager #saveOption:hover { background: #492883; }
+#optionManager #optionScope { font-size: 14px; margin-top: 10px; }
+#optionManager input:not([type="radio"],[type="checkbox"]), #optionManager textarea {
+  min-width: 0;
+  border: 1px solid #d5cde3;
+  border-radius: 8px;
+  padding: 10px 13px;
+}
+#optionSearch { width: 100%; margin: 16px 0 10px; }
 #optionList { max-height: 405px; overflow: auto; }
 #optionList .option-row {
   display: flex;
@@ -331,9 +415,11 @@ main:has(> :is(#profileSettings, .access-card):not([hidden])) > header { backgro
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 13px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   color: inherit;
   background: white;
-  border: 1px solid transparent;
   text-align: left;
   overflow-wrap: anywhere;
 }
@@ -346,23 +432,32 @@ main:has(> :is(#profileSettings, .access-card):not([hidden])) > header { backgro
 .option-badge {
   flex: none;
   border-radius: 16px;
-  padding: 4px 8px;
-  background: #eae0f6;
-  color: #4e2b89;
-  font-size: .75rem;
+  padding: 5px 9px;
+  background: #efeff5;
+  color: #595469;
+  font: 600 12px "Segoe UI", sans-serif;
+  white-space: nowrap;
 }
-.option-badge.shared { background: #daf4ed; color: #186452; }
-#optionTypes { padding: 0; margin: 14px 0; border: 0; }
-#optionTypes legend { font-weight: 650; }
+.option-badge.driver, .option-badge.building { background: #ebe0ff; color: #5a3197; }
+.option-badge.shared, .option-badge.offsite { background: #daf4ed; color: #186452; }
+.option-name-row { display: flex; gap: 12px; margin: 20px 0 0; }
+.option-name-row > label { flex: 1; min-width: 0; margin: 0; font-weight: 600; }
+.option-name-row > #buildingNumberLabel { flex: 0 0 auto; }
+#buildingNumberLabel input { width: 100%; }
+.option-name-row input { margin-top: 7px; }
+#optionTypes { padding: 0; margin: 19px 0; border: 0; min-width: 0; }
+#optionTypes legend { font-weight: 600; padding: 0; }
 #optionEditor .option-choice {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px;
+  padding: 11px 13px;
   border: 1px solid #ded7eb;
-  border-radius: 8px;
+  border-radius: 9px;
+  margin: 9px 0 0;
   cursor: pointer;
 }
+.option-choice small { display: block; }
 .option-choice input[type="radio"] {
   appearance: none;
   display: grid;
@@ -371,22 +466,29 @@ main:has(> :is(#profileSettings, .access-card):not([hidden])) > header { backgro
   width: 18px;
   height: 18px;
   min-height: 18px;
-  margin: 0;
+  margin: 0 3px 0 0;
   padding: 0;
-  border: 1px solid #9186a7;
+  border: 1px solid #aba2bd;
   border-radius: 4px;
 }
 .option-choice input:checked { background: #6039a4; border-color: #6039a4; }
 .option-choice input:checked::after { content: "✓"; color: white; line-height: 1; }
-#optionError, #assistanceError { color: #a22c43; }
-#optionSuccess { color: #186452; }
-#optionError:empty, #optionSuccess:empty, #assistanceError:empty { display: none; }
+#optionEditor .option-actions { border-top: 1px solid #eee9f5; margin-top: 22px; padding-top: 18px; }
+#optionEditor .option-link { background: none; color: #6039a4; border: 0; font-size: 14px; }
+#optionEditor #removeOption { color: #a22c43; }
+#optionManager #optionError, #assistanceError { color: #a22c43; }
+#optionManager #optionSuccess { color: #186452; }
+#optionError:empty, #optionSuccess:empty, #assistanceError:empty, #patrolPostError:empty { display: none; }
 #assistanceForm { max-width: none; padding: 0; border: 0; margin: 0; }
 #cancelAssistance { margin-top: 12px; }
 .dispatch-status { font-size: .9rem; }
-@media (max-width: 720px) {
+@media (max-width: 780px) {
+  main:has(#optionManager:not([hidden])) { padding: 10px; }
+  #optionManager { padding-inline: 2px; }
   .option-grid { grid-template-columns: 1fr; gap: 12px; }
+  .option-panel { padding: 16px; }
   #optionTabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  #optionTabs button { height: 100%; padding: 10px 3px; font-size: 14px; }
   #optionTabs button:last-child { margin-left: 0; }
   #optionList { max-height: 196px; }
 }

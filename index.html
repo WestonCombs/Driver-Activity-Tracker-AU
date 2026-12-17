@@ -6,7 +6,16 @@
 <link rel="stylesheet" href="style.css">
 <main>
   <header>
-    <details id="profiles" hidden><summary aria-label="Switch profile"></summary><div></div></details><div class="brand"><h1><a href="?" id="brandHome">AU Dispatch Hub</a></h1><p id="screen" tabindex="-1">Staff sign-in</p></div>
+    <div class="profile-heading">
+      <details id="profiles" hidden><summary aria-label="Switch profile"></summary><div></div></details>
+      <div class="brand">
+        <h1><a href="?" id="brandHome">AU Dispatch Hub</a></h1><p id="screen" tabindex="-1">Staff sign-in</p>
+        <details id="dispatchPostPicker" hidden>
+          <summary id="dispatchPostSummary"></summary>
+          <div id="dispatchPostChoices"></div>
+        </details>
+      </div>
+    </div>
     <div class="header-controls">
     <button type="button" id="home" class="secondary" hidden>Back <span aria-hidden="true">↶</span></button>
     <button type="button" id="glanceMenu" class="secondary" hidden>At a Glance</button>
@@ -26,7 +35,7 @@
     <nav inert>
       <strong>Manager tools</strong>
       <button id="accountsMenu">User management</button>
-      <button id="rolesMenu">Manage roles</button>
+      <button id="rolesMenu">Manage Account Permissions</button>
       <button id="manageOptions">Option &amp; Field Management</button>
       <button id="auditMenu">Audit log</button>
     </nav>
@@ -206,12 +215,14 @@
     <p id="previewStatus" class="muted" hidden>Preview only. Job controls are disabled.</p>
     <section id="directory" class="sheet" hidden></section>
     <section id="optionManager" hidden>
+      <small class="option-eyebrow">Manager Tools</small>
+      <h2>Option &amp; Field Management</h2>
       <p id="optionPosition"></p>
       <nav id="optionTabs" aria-label="Option dashboards">
-        <button type="button" data-dashboard="post">Officer</button>
-        <button type="button" data-dashboard="driver">Driver</button>
-        <button type="button" data-dashboard="patrol">Foot Patrol / Firewatch</button>
-        <button type="button" data-dashboard="location"><span aria-hidden="true">📍</span> Post Locations</button>
+        <button type="button" data-dashboard="post"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2q0-5 8-5t8 5v2"/></svg>Officer</button>
+        <button type="button" data-dashboard="driver"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 3-7h12l3 7v8H3Zm0 0h18M6 15h2m8 0h2M5 19v2m14-2v2"/></svg>Driver</button>
+        <button type="button" data-dashboard="patrol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0M5 13l2-4 5-2 4 5 4 1M12 7l-2 8 5 2 1 5M10 15l-2 4-5 3"/></svg>Foot Patrol / Firewatch</button>
+        <button type="button" data-dashboard="location"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22S4 14.7 4 10a8 8 0 1 1 16 0c0 4.7-8 12-8 12Zm3-12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>Post Locations</button>
       </nav>
       <div class="option-grid">
         <section class="option-panel">
@@ -220,24 +231,29 @@
             <button id="addOption" type="button">Add new</button>
           </div>
           <p id="optionScope" class="muted"></p>
-          <label>Search options<input type="search" id="optionSearch"></label>
+          <input type="search" id="optionSearch" aria-label="Search options">
           <div id="optionList"></div>
         </section>
         <form id="optionEditor" class="option-panel">
           <h3 id="optionEditorTitle"></h3>
           <p id="optionDestination" class="muted"></p>
-          <label><span id="optionName"></span><input name="label" maxlength="100" required></label>
+          <div class="option-name-row">
+            <label><span id="optionName"></span><input name="label" maxlength="100" required></label>
+            <label id="buildingNumberLabel" hidden>Building number<input name="buildingNumber" type="text" inputmode="numeric" pattern="[0-9]{1,3}" maxlength="3" placeholder="000"></label>
+          </div>
           <fieldset id="optionTypes" hidden>
             <legend id="optionTypeTitle"></legend>
+            <small>Choose one option.</small>
             <div id="optionTypeChoices"></div>
           </fieldset>
           <label id="requiresLocationLabel"><input name="requiresLocation" type="checkbox"> Require a location for this action</label>
           <label id="buildingsLabel" hidden>Building locations (one per line)<textarea name="buildings"></textarea></label>
           <p id="optionError" role="alert"></p>
           <p id="optionSuccess" role="status"></p>
-          <div class="editor-buttons">
+          <div class="editor-buttons option-actions">
+            <button type="button" id="removeOption" class="option-link" hidden>Remove option</button>
+            <button type="button" id="cancelOption" class="option-link">Cancel</button>
             <button id="saveOption">Add option</button>
-            <button type="button" id="removeOption" class="secondary" hidden>Remove option</button>
           </div>
         </form>
       </div>
@@ -361,6 +377,17 @@
     </div>
     <p id="dialogError" role="alert"></p>
     <div class="entry-actions"><button type="button" class="secondary" id="dialogCancel" autofocus>Close</button><button id="dialogSubmit"></button></div>
+  </form>
+</dialog>
+<dialog id="patrolPostDialog" class="access-dialog" aria-labelledby="patrolPostTitle">
+  <form id="patrolPostForm">
+    <h2 id="patrolPostTitle">Choose your patrol building</h2>
+    <label>Building<select id="patrolPostSelect" required></select></label>
+    <p id="patrolPostError" role="alert"></p>
+    <div class="editor-buttons">
+      <button type="button" id="cancelPatrolPost" class="secondary">Not now</button>
+      <button id="savePatrolPost">Assign myself</button>
+    </div>
   </form>
 </dialog>
 <dialog id="assistanceDialog" aria-labelledby="assistanceTitle">
