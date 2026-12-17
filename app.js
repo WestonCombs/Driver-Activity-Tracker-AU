@@ -1,9 +1,9 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
 import { supabaseUrl, supabasePublishableKey, trackerGatewayUrl } from './config.js';
 
-const views = { post: 'Officer', driver: 'Driver', supervisor: 'Supervisor', admin: 'Admin' };
-const screens = { post: 'Service Requests', driver: 'Driver Activity', glance: 'At a Glance',
-  details: 'More Details', accounts: 'User management', roles: 'Manage roles', options: 'Dropdown options', audit: 'Audit Log', recent: 'Recent requests' };
+const views = { post: 'Officer', driver: 'Driver', patrol: 'Foot Patrol / Firewatch', supervisor: 'Supervisor', admin: 'Admin' };
+const screens = { post: 'Service Requests', driver: 'Driver Activity', patrol: 'Foot Patrol / Firewatch Activity', glance: 'At a Glance',
+  details: 'More Details', accounts: 'User management', roles: 'Manage roles', options: 'Option & Field Management', audit: 'Audit Log', recent: 'Recent requests' };
 const statuses = { Pending: 'pending', 'In progress': 'in-progress', Complete: 'complete' };
 const activityColumns = ['ID', 'Type', 'Requested by', 'Location', 'Service / Action',
   'Assigned to', 'Status', 'Requested / Started', 'Claimed', 'Completed', 'Duration', 'Notes'];
@@ -20,13 +20,15 @@ const say = (message, success = false) => {
 };
 const format = value => value ? new Date(value).toLocaleString() : '—';
 const where = job => [job.location, job.building].filter(Boolean).join(' / ');
-const duration = job => Math.floor((new Date(job.completed_at) - new Date(job.claimed_at || job.created_at)) / 60000) + ' min';
+const firstClaim = job => [job.claimed_at, job.patrol_claimed_at].filter(Boolean)
+  .sort((a, b) => new Date(a) - new Date(b))[0];
+const duration = job => Math.floor((new Date(job.completed_at) - new Date(firstClaim(job) || job.created_at)) / 60000) + ' min';
 const time = value => value ? new Date(value).toLocaleTimeString('en-US',
   {hour: 'numeric', minute: '2-digit', second: '2-digit'}).replace(/\s/g, '') : '—';
 const shifts = {morning: [6, 14], afternoon: [14, 22], overnight: [22, 30], day: [0, 24]};
 const activityPageSize = 30;
 const jobColumns = '*,requester_profile,driver_profile';
-const jobListColumns = jobColumns + ',unread_job_messages';
+const jobListColumns = jobColumns + ',unread_job_messages,driver_assistance_note';
 const expandedJobs = new Set();
 let activitySelection;
 
@@ -87,8 +89,14 @@ const fields = editor.elements;
 const choicesFor = category => catalog.filter(option => option.category === category);
 const elevated = () => profile?.role === 'supervisor' || profile?.role === 'admin';
 const ownDriver = job => job.driver_session ? job.driver_session === profile.session_id : job.driver === profile.id;
+const ownPatrol = job => job.patrol_session === profile.session_id;
 const ownRequest = job => job.creator_session ? job.creator_session === profile.session_id : job.creator === profile.id;
-const participates = job => ownRequest(job) || ownDriver(job);
+const participates = job => ownRequest(job) || ownDriver(job) || ownPatrol(job);
+const mobile = role => role === 'driver' || role === 'patrol';
+const actionChoices = role => choicesFor('action').filter(option => [role, 'shared'].includes(option.eligibility));
+const slotOwner = job => viewRole === 'patrol' ? job.patrol : job.driver;
+const slotFinished = job => viewRole === 'patrol' ? job.patrol_finished_at : job.driver_finished_at;
+const ownSlot = job => viewRole === 'patrol' ? ownPatrol(job) : ownDriver(job);
 const canWork = () => Boolean(profile && viewRole !== 'operations' &&
   catalogState === 'shared' && (!elevated() || operatorMultiUserControls));
 
@@ -106,7 +114,7 @@ function options(select, values) {
 }
 
 function syncLocation() {
-  const action = choicesFor('action').find(option => option.label === title.value);
+  const action = actionChoices(viewRole).find(option => option.label === title.value);
   const show = viewRole === 'post' || Boolean(action?.requires_location);
   get('locationLabel').hidden = !show;
   location.required = show;
@@ -118,32 +126,108 @@ function syncLocation() {
 }
 
 function syncEntryOptions() {
-  options(title, choicesFor(viewRole === 'post' ? 'service' : 'action').map(option => option.label));
+  const choices = viewRole === 'post' ? choicesFor('service') : actionChoices(viewRole);
+  options(title, choices.map(option => option.label));
   options(location, choicesFor('location').map(option => option.label));
   syncLocation();
 }
 
-function selectedOption() {
-  return catalog.find(option => String(option.id) === fields.option.value && option.category === fields.category.value);
+const optionDashboards = {
+  post: {category: 'service', list: 'Officer Services', item: 'Service request', add: 'Add New Service Request for Officers'},
+  driver: {category: 'action', list: 'Driver Actions', item: 'Action', add: 'Add New Action for Drivers'},
+  patrol: {category: 'action', list: 'Foot Patrol / Firewatch Actions', item: 'Action', add: 'Add New Action for Foot Patrol / Firewatch'},
+  location: {category: 'location', list: 'Post Locations', item: 'Location', add: 'Add New Location'}
+};
+const classificationLabels = {building: 'Building post', standard: 'Standard post', offsite: 'Offsite location'};
+const eligibilityLabels = {driver: 'Drivers only', patrol: 'Foot Patrol / Firewatch only', shared: 'All mobile patrol units'};
+let optionDashboard = 'post';
+let editingOption = null;
+
+function dashboardOptions() {
+  return mobile(optionDashboard) ? actionChoices(optionDashboard) : choicesFor(optionDashboards[optionDashboard].category);
 }
 
-function syncEditorFields() {
-  const option = selectedOption();
+function optionDestination(category, type) {
+  if (category === 'location') return 'the location catalog for all dashboards';
+  if (category === 'service') return 'the Officer dashboard';
+  if (type === 'shared') return 'both the Driver and Foot Patrol / Firewatch dashboards';
+  return type ? 'the ' + views[type] + ' dashboard' : '';
+}
+
+function syncOptionDestination() {
+  const category = optionDashboards[optionDashboard].category;
+  const type = new FormData(editor).get('optionType');
+  const destination = optionDestination(category, type);
+  get('optionDestination').textContent = destination
+    ? (editingOption ? 'Appears in ' : 'Adds to ') + destination + '.'
+    : 'Choose who can perform this action to see where it will appear.';
+}
+
+function drawOptionList() {
+  const list = get('optionList');
+  const search = get('optionSearch').value.trim().toLowerCase();
+  list.replaceChildren();
+  for (const option of dashboardOptions()) {
+    if (!option.label.toLowerCase().includes(search)) continue;
+    const button = node('button', option.label, 'option-row');
+    button.type = 'button';
+    button.setAttribute('aria-pressed', String(option.id === editingOption?.id));
+    const label = option.eligibility === 'shared' ? 'Shared'
+      : eligibilityLabels[option.eligibility] || classificationLabels[option.classification];
+    if (label) button.append(node('span', label, option.eligibility === 'shared' ? 'option-badge shared' : 'option-badge'));
+    button.onclick = () => editOption(option);
+    list.append(button);
+  }
+  if (!list.children.length) list.append(node('p', 'No matching options.', 'muted'));
+}
+
+function editOption(option = null) {
+  editingOption = option;
+  const config = optionDashboards[optionDashboard];
+  const action = config.category === 'action';
+  const location = config.category === 'location';
+  get('optionEditorTitle').textContent = option ? 'Edit ' + config.item.toLowerCase() : config.add;
+  get('optionName').textContent = config.item + ' name';
   fields.label.value = option?.label ?? '';
   fields.requiresLocation.checked = option?.requires_location ?? false;
   fields.buildings.value = option?.buildings.join('\n') ?? '';
-  get('requiresLocationLabel').hidden = fields.category.value !== 'action';
-  get('buildingsLabel').hidden = fields.category.value !== 'location';
-  get('saveOption').textContent = option ? 'Save changes' : 'Add option';
+  get('requiresLocationLabel').hidden = !action;
+  get('buildingsLabel').hidden = !location;
+  get('optionTypes').hidden = !action && !location;
+  get('optionTypeTitle').textContent = action ? 'Who can perform this action?' : 'Location classification';
+  const choices = get('optionTypeChoices');
+  choices.replaceChildren();
+  for (const [value, text] of Object.entries(action ? eligibilityLabels : location ? classificationLabels : {})) {
+    const label = node('label', '', 'option-choice');
+    const input = node('input');
+    input.type = 'radio';
+    input.name = 'optionType';
+    input.value = value;
+    input.required = true;
+    input.checked = value === (option?.eligibility || option?.classification);
+    input.onchange = syncOptionDestination;
+    label.append(input, text);
+    choices.append(label);
+  }
+  get('saveOption').textContent = option ? 'Save changes' : 'Add ' + config.item.toLowerCase();
   get('removeOption').hidden = !option;
+  get('optionError').textContent = '';
+  get('optionSuccess').textContent = '';
+  syncOptionDestination();
+  drawOptionList();
 }
 
-function syncEditorOptions(reset = false) {
-  const previous = fields.option.value;
-  const choices = choicesFor(fields.category.value);
-  fields.option.replaceChildren(new Option('Add a new option', ''), ...choices.map(option => new Option(option.label, option.id)));
-  if (!reset && choices.some(option => String(option.id) === previous)) fields.option.value = previous;
-  if (reset || fields.option.value !== previous) syncEditorFields();
+function showOptionDashboard(dashboard) {
+  optionDashboard = dashboard;
+  for (const button of get('optionTabs').querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.dashboard === dashboard));
+  }
+  get('optionPosition').textContent = views[dashboard] ? 'You are currently viewing the ' + views[dashboard] + ' dashboard' : '';
+  get('optionListTitle').textContent = optionDashboards[dashboard].list;
+  get('optionScope').textContent = mobile(dashboard) ? 'Shared actions appear in both mobile patrol menus. Edits apply to both.'
+    : dashboard === 'post' ? 'Manage the services officers can request.' : 'Manage the post locations available on every dashboard.';
+  get('optionSearch').value = '';
+  editOption(dashboardOptions()[0]);
 }
 
 async function showView(role, nextScreen = role === 'operations' ? 'glance' : role, selection = currentSelection()) {
@@ -178,17 +262,20 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
     selectActivity(selection);
   }
   exportButton.hidden = screen !== 'details';
-  (role === 'driver' ? get('records') : get('entryPosition')).after(entry);
+  (mobile(role) ? get('records') : get('entryPosition')).after(entry);
   entry.hidden = screen !== 'post';
   if (!keepEntry) entry.reset();
   const post = role === 'post';
   get('formTitle').textContent = post ? 'New service request' : 'Start my own activity';
   get('titleLabel').textContent = post ? 'Service needed' : 'Action';
+  get('locationTitle').textContent = post ? 'Work location' : 'Location';
+  get('officerPost').hidden = !post;
+  get('officerPost').textContent = '';
   get('submitJob').textContent = post ? 'Send request' : 'Start activity';
   get('submitJob').disabled = true;
   get('previewStatus').hidden = !preview || operatorMultiUserControls;
   if (role !== 'operations') syncEntryOptions();
-  else if (screen === 'options' && catalogState === 'shared') syncEditorOptions(true);
+  else if (screen === 'options') showOptionDashboard('post');
   await refresh();
 }
 
@@ -219,6 +306,14 @@ function displayName(person, fallback = '—') {
 function jobPerson(job, assigned = Boolean(job.driver)) {
   return assigned ? displayName(job.driver_profile, job.driver_name || 'Unassigned')
     : displayName(job.requester_profile, job.requester);
+}
+
+function jobAssignees(job) {
+  if (job.dispatch_role !== 'patrol') return jobPerson(job, true);
+  const names = node('span');
+  names.append(job.patrol_name || 'Unassigned');
+  if (job.assistance_requested_at) names.append(' / ', jobPerson(job, true));
+  return names;
 }
 
 function jobContext(job) {
@@ -292,6 +387,7 @@ function confirmAction(title, action) {
 }
 
 function finishJobDialog(job) {
+  const role = viewRole;
   setupDialog('Finish job · ' + job.title, 'Finish job');
   const token = Symbol();
   dialog.token = token;
@@ -303,14 +399,15 @@ function finishJobDialog(job) {
     const body = commentBody.value.trim();
     get('dialogSubmit').disabled = true;
     try {
-      const {error} = await (body ? client.rpc('finish_job_with_comment', {
-        p_id: job.id, p_body: body, p_private: get('commentVisibility').value === 'private'
-      }) : client.rpc('finish_job', {p_id: job.id}));
+      const {error} = await client.rpc('update_dispatch_slot', {
+        p_id: job.id, p_role: role, p_operation: 'finish',
+        p_body: body, p_private: get('commentVisibility').value === 'private'
+      });
       if (dialog.token !== token) return;
       if (error) { get('dialogError').textContent = error.message; return; }
       get('active').querySelector('[data-started-at]')?.removeAttribute('data-started-at');
       dialog.close();
-      say('Job finished.');
+      say('Work marked finished.', true);
       await refresh();
     } finally { if (dialog.token === token) get('dialogSubmit').disabled = false; }
   };
@@ -448,6 +545,83 @@ function communicateButton(job) {
   return button;
 }
 
+function requestAssistance(job) {
+  const dialog = get('assistanceDialog');
+  const form = get('assistanceForm');
+  const message = get('assistanceMessage');
+  const error = get('assistanceError');
+  const send = get('sendAssistance');
+  const yes = get('assistanceYes');
+  const no = get('assistanceNo');
+  const cancel = get('cancelAssistance');
+  const submit = async body => {
+    if (send.disabled) return;
+    send.disabled = yes.disabled = no.disabled = cancel.disabled = true;
+    error.textContent = '';
+    try {
+      const result = await client.rpc('request_driver_assistance', {p_id: job.id, p_body: body});
+      if (!dialog.open) return;
+      if (result.error) {
+        error.textContent = result.error.message;
+        return;
+      }
+      dialog.close();
+      say('Driver assistance requested.', true);
+      await refresh();
+    } catch {
+      error.textContent = 'Could not request assistance. Try again.';
+    } finally {
+      send.disabled = yes.disabled = no.disabled = cancel.disabled = false;
+    }
+  };
+  form.reset();
+  error.textContent = '';
+  get('assistanceQuestion').hidden = false;
+  get('assistanceDraft').hidden = true;
+  message.required = false;
+  dialog.oncancel = event => { if (send.disabled) event.preventDefault(); };
+  cancel.onclick = () => dialog.close();
+  no.onclick = () => submit(null);
+  yes.onclick = () => {
+    get('assistanceQuestion').hidden = true;
+    get('assistanceDraft').hidden = false;
+    message.required = true;
+    message.focus();
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (!message.required) return;
+    const body = message.value.trim();
+    if (body) submit(body);
+    else error.textContent = 'Enter a message or cancel and choose No.';
+  };
+  dialog.showModal();
+}
+
+function dispatchDetails(card, job) {
+  if (job.dispatch_role !== 'patrol') return;
+  const status = (name, claimed, finished, timestamp) =>
+    name + ' · ' + (finished ? 'Finished' : claimed ? 'Claimed' : 'Waiting') +
+    (claimed ? ' by ' + claimed : '') + (timestamp ? ' · ' + format(timestamp) : '');
+  card.append(node('p', status(views.patrol, job.patrol_name, job.patrol_finished_at,
+    job.patrol_finished_at || job.patrol_claimed_at), 'dispatch-status'));
+  if (job.assistance_requested_at) {
+    card.append(node('p', status('Driver assistance', job.driver_name, job.driver_finished_at,
+      job.driver_finished_at || job.claimed_at), 'dispatch-status'));
+    if (viewRole === 'driver' && !job.driver && job.driver_assistance_note) {
+      const note = job.driver_assistance_note;
+      card.append(node('p', 'Assistance note from ' + note.author + ' · ' + format(note.created_at), 'muted'),
+        node('p', note.body, 'job-notes'));
+    }
+  } else if (job.kind === 'request' && job.status !== 'Complete' && canWork() &&
+    ((viewRole === 'post' && ownRequest(job)) || (viewRole === 'patrol' && ownPatrol(job)))) {
+    const button = node('button', 'Request Driver Assistance', 'secondary');
+    button.type = 'button';
+    button.onclick = () => requestAssistance(job);
+    card.append(button);
+  }
+}
+
 function item(job) {
   const el = node('article', '', 'item');
   el.dataset.jobId = job.id;
@@ -456,25 +630,31 @@ function item(job) {
   el.tabIndex = -1;
   el.append(badge(job), node('p', job.title), jobContext(job), jobTimes(job), details(job));
   if (job.notes) el.append(node('p', job.notes, 'job-notes'));
+  dispatchDetails(el, job);
   el.append(communicateButton(job));
   return el;
 }
 
 function driverItem(job, action, handler, disabled, current = false) {
-  const card = node('article', '', `item driver-item driver-item-${statuses[job.status]}`);
+  const slotStatus = job.status === 'Complete' || slotFinished(job) ? 'Complete'
+    : slotOwner(job) ? 'In progress' : 'Pending';
+  const card = node('article', '', `item driver-item driver-item-${statuses[slotStatus]}`);
   const heading = node('div', '', 'driver-item-heading');
   const status = node('div', '', 'driver-item-status');
-  status.append(badge(job));
+  status.append(badge({...job, status: slotStatus}));
   if (current) {
     const clock = node('span', '00:00', 'job-clock');
-    clock.dataset.startedAt = job.claimed_at || job.created_at;
+    clock.dataset.startedAt = (viewRole === 'patrol' ? job.patrol_claimed_at : job.claimed_at) || job.created_at;
     clock.setAttribute('role', 'timer');
     clock.setAttribute('aria-label', 'Elapsed job time');
     status.append(clock);
   }
-  heading.append(status, node(current ? 'h3' : 'h4', job.title, 'driver-item-title'), jobContext(job), jobTimes(job));
-  card.append(heading, details(job));
+  const slotJob = viewRole === 'patrol' ? {...job, claimed_at: job.patrol_claimed_at,
+    driver: job.patrol, driver_name: job.patrol_name, driver_profile: null} : job;
+  heading.append(status, node(current ? 'h3' : 'h4', job.title, 'driver-item-title'), jobContext(slotJob), jobTimes(slotJob));
+  card.append(heading, details(slotJob));
   if (job.notes) card.append(node('p', job.notes, 'job-notes'));
+  dispatchDetails(card, job);
   if (action) {
     const button = node('button', action, 'driver-item-action');
     button.type = 'button';
@@ -522,8 +702,14 @@ function eventDetails(job) {
   const assignment = [['Location', location]];
   const timing = [['Requested', started]];
   if (job.kind === 'request') assignment.push(['Requested by', jobPerson(job, false)]);
-  if (job.claimed_at) timing.push(['Claimed', format(job.claimed_at)]);
-  assignment.push(['Assigned to', jobPerson(job, true)]);
+  if (job.dispatch_role === 'patrol') {
+    assignment.push([views.patrol, job.patrol_name || 'Unassigned']);
+    if (job.patrol_claimed_at) timing.push(['Patrol claimed', format(job.patrol_claimed_at)]);
+    if (job.patrol_finished_at) timing.push(['Patrol finished', format(job.patrol_finished_at)]);
+    if (job.assistance_requested_at) assignment.push(['Driver assistance', jobPerson(job, true)]);
+  } else assignment.push(['Assigned to', jobPerson(job, true)]);
+  if (job.claimed_at) timing.push([job.dispatch_role === 'patrol' ? 'Driver claimed' : 'Claimed', format(job.claimed_at)]);
+  if (job.driver_finished_at && job.dispatch_role === 'patrol') timing.push(['Driver finished', format(job.driver_finished_at)]);
   if (job.completed_at) timing.push(['Finished', completed], ['Duration', elapsed]);
 
   panel.append(heading, eventSection('Assignment', assignment), eventSection('Timing', timing));
@@ -537,7 +723,7 @@ function eventDetails(job) {
 }
 
 function sheet(jobs, hasNext) {
-  const table = activityTable(['', 'Time Created', 'Details', 'Driver', 'Status'], 'compact-table');
+  const table = activityTable(['', 'Time Created', 'Details', 'Assigned to', 'Status'], 'compact-table');
   table.tHead.rows[0].cells[0].setAttribute('aria-label', 'Event details');
   const body = table.createTBody();
   for (const job of jobs) {
@@ -552,7 +738,7 @@ function sheet(jobs, hasNext) {
     const destination = where(job);
     context.append(destination ? destination + ' ' : '', '(', jobPerson(job, job.kind !== 'request' && Boolean(job.driver)), ')');
     service.append(context);
-    row.insertCell().append(jobPerson(job, true));
+    row.insertCell().append(jobAssignees(job));
     row.insertCell().append(badge(job, job.status + ' - ' +
       time(job.completed_at || job.claimed_at || job.created_at)));
     const expanded = body.insertRow();
@@ -600,10 +786,14 @@ function appendPaging(wrap, historyPage, hasNext) {
 
 function activityValues(job) {
   const request = job.kind === 'request';
+  const driver = job.driver_profile?.nickname || job.driver_profile?.full || job.driver_name || '—';
+  const patrol = job.dispatch_role === 'patrol';
+  const assigned = patrol ? [job.patrol_name || '—', ...(job.assistance_requested_at ? [driver] : [])].join(' / ') : driver;
   return [(request ? 'REQ-' : 'ACT-') + String(job.id).padStart(3, '0'),
-    request ? 'Request' : 'Driver activity', request ? job.requester_profile?.nickname || job.requester_profile?.full || job.requester : '—', where(job) || '—',
-    job.title, job.driver_profile?.nickname || job.driver_profile?.full || job.driver_name || '—', job.status, format(job.created_at),
-    request ? format(job.claimed_at) : '—', format(job.completed_at), job.completed_at ? duration(job) : '—',
+    request ? 'Request' : patrol ? 'Foot Patrol / Firewatch activity' : 'Driver activity',
+    request ? job.requester_profile?.nickname || job.requester_profile?.full || job.requester : '—', where(job) || '—',
+    job.title, assigned, job.status, format(job.created_at),
+    request ? format(firstClaim(job)) : '—', format(job.completed_at), job.completed_at ? duration(job) : '—',
     job.notes || '—'];
 }
 
@@ -628,7 +818,7 @@ function detailedSheet(jobs, counts, hasNext) {
     row.className = 'activity-row-' + statuses[job.status];
     const values = activityValues(job);
     if (job.kind === 'request') values[activityColumns.indexOf('Requested by')] = jobPerson(job, false);
-    values[activityColumns.indexOf('Assigned to')] = jobPerson(job, true);
+    values[activityColumns.indexOf('Assigned to')] = jobAssignees(job);
     values[activityColumns.indexOf('Status')] = badge(job);
     for (const value of values) row.insertCell().append(value);
   }
@@ -766,7 +956,14 @@ async function refreshAudit(current) {
 let page = 0;
 function jobsForView(query) {
   if (viewRole === 'post') return query.or('creator_session.eq.' + profile.session_id + ',and(creator_session.is.null,creator.eq.' + profile.id + ')');
-  if (viewRole === 'driver') return query.or('driver_session.eq.' + profile.session_id + ',and(driver_session.is.null,driver.eq.' + profile.id + '),status.in.(Pending,"In progress")');
+  if (viewRole === 'patrol') {
+    query.eq('dispatch_role', 'patrol');
+    if (screen === 'recent') query.eq('patrol_session', profile.session_id);
+  }
+  if (viewRole === 'driver') {
+    query.or('dispatch_role.eq.driver,assistance_requested_at.not.is.null');
+    if (screen === 'recent') query.or('driver_session.eq.' + profile.session_id + ',and(driver_session.is.null,driver.eq.' + profile.id + ')');
+  }
   return query;
 }
 
@@ -889,7 +1086,7 @@ async function refresh() {
       .order('completed_at', {ascending: false, nullsFirst: false}).order('id', {ascending: false})
       .range(page * activityPageSize, (page + 1) * activityPageSize)
       : scopedJobs?.neq('status', 'Complete').order('created_at'),
-    client.from('job_options').select('id,category,label,requires_location,buildings').order('id'),
+    client.from('job_options').select('id,category,label,requires_location,buildings,classification,eligibility,isBuildingPost').order('id'),
     elevated() ? client.rpc('operator_controls_enabled') : { data: false }
   ]);
   if (generation !== current || profile !== currentProfile) return;
@@ -902,13 +1099,20 @@ async function refresh() {
       catalog = availableOptions;
       catalogKey = nextCatalog;
       if (viewRole !== 'operations') syncEntryOptions();
-      else syncEditorOptions();
+      else if (managing) drawOptionList();
     }
   } else {
-    say('Could not load dropdown options.');
+    if (managing) get('optionError').textContent = available.error.message;
+    else say('Could not load options.');
   }
   operatorMultiUserControls = catalogState === 'shared' && controls.data === true;
   get('previewStatus').hidden = !elevated() || viewRole === 'operations' || operatorMultiUserControls;
+  if (viewRole === 'post') {
+    const post = choicesFor('location').find(option => option.id === access.data.assigned_post_id);
+    get('officerPost').textContent = post ? 'Assigned post · ' + post.label : elevated()
+      ? 'Officer preview uses the work location as its post when no post is assigned.'
+      : 'Ask a manager to assign your officer post before submitting requests.';
+  }
   if (catalogState === 'shared' && controls.error) say('Could not load preview settings.');
   if (managing) return;
   if (result.error) {
@@ -924,40 +1128,42 @@ async function refresh() {
   const hasNext = recent && result.data.length > activityPageSize;
   const jobs = recent ? result.data.slice(0, activityPageSize) : result.data;
   updateUnreadBadges(jobs);
-  const key = JSON.stringify([page, jobs, hasNext, canWork()], omitUnreadCounts);
+  const key = JSON.stringify([page, jobs, hasNext, canWork(), access.data.assigned_post_id], omitUnreadCounts);
   if (key === previousRows) return;
   previousRows = key;
   const records = get('records');
   if (recent) {
     records.replaceChildren(node('h3', 'Completed jobs'));
-    for (const job of jobs) records.append(viewRole === 'driver' ? driverItem(job) : item(job));
+    for (const job of jobs) records.append(mobile(viewRole) ? driverItem(job) : item(job));
     if (!jobs.length) records.append(node('p', 'No completed jobs to show.', 'muted'));
     appendPaging(records, page, hasNext);
     return;
   }
   const active = get('active');
   active.replaceChildren();
-  const mine = viewRole === 'driver' && jobs.find(job => job.status === 'In progress' && ownDriver(job));
-  get('submitJob').disabled = !canWork() || Boolean(mine);
-  entry.hidden = viewRole === 'driver' && Boolean(mine);
+  const isMobile = mobile(viewRole);
+  const mine = isMobile && jobs.find(job => ownSlot(job) && !slotFinished(job));
+  get('submitJob').disabled = !canWork() || Boolean(mine) ||
+    (viewRole === 'post' && !elevated() && !access.data.assigned_post_id);
+  entry.hidden = isMobile && Boolean(mine);
   if (mine) active.append(node('h3', 'Current job'), driverItem(mine, 'Finish job', () => finishJobDialog(mine), !canWork(), true));
   records.replaceChildren(node('h3', viewRole === 'post' ? 'Your requests' : 'Request queue'));
-  const visible = viewRole === 'driver' ? jobs.filter(job => job.status === 'Pending') : jobs;
+  const visible = isMobile ? jobs.filter(job => !slotOwner(job)) : jobs;
   const otherJobs = get('otherJobs');
-  const peers = viewRole === 'driver' ? jobs.filter(job => job.status === 'In progress' && !ownDriver(job)) : [];
+  const peers = isMobile ? jobs.filter(job => slotOwner(job) && job.id !== mine?.id) : [];
   otherJobs.hidden = !peers.length;
   otherJobs.replaceChildren();
   if (peers.length) otherJobs.append(node('h3', 'Current jobs'), ...peers.map(job => driverItem(job)));
   updateJobTimers();
   for (const job of visible) {
-    if (viewRole === 'driver') {
-      const claim = job.status === 'Pending' ? 'Claim request' : '';
-      records.append(driverItem(job, claim, () => mutate('claim_job', {p_id: job.id}, 'Request claimed.'), !canWork() || Boolean(mine)));
+    if (isMobile) {
+      records.append(driverItem(job, 'Claim request', () => mutate('update_dispatch_slot',
+        {p_id: job.id, p_role: viewRole, p_operation: 'claim'}, 'Request claimed.'), !canWork() || Boolean(mine)));
     } else {
       records.append(item(job));
     }
   }
-  if (!visible.length) records.append(node('p', viewRole === 'driver' ? 'No requests are waiting.' : 'You have no open requests.', 'muted'));
+  if (!visible.length) records.append(node('p', isMobile ? 'No requests are waiting.' : 'You have no open requests.', 'muted'));
 }
 
 async function save(operation, success = 'Saved.') {
@@ -984,6 +1190,7 @@ function sessionId(session) {
 }
 
 async function showSession(session) {
+  if (get('assistanceDialog').open) get('assistanceDialog').close();
   if (communicationDialog.open) communicationDialog.close();
   if (get('informationDialog').open) get('informationDialog').close();
   if (dialog.open) dialog.close();
@@ -1091,7 +1298,7 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     get('screen').focus();
   };
   const navigateStaff = nextScreen => {
-    if (viewRole !== 'post' && viewRole !== 'driver') return;
+    if (viewRole !== 'post' && !mobile(viewRole)) return;
     accountMenu.open = false;
     showView(viewRole, nextScreen);
     get('screen').focus();
@@ -1140,35 +1347,71 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
       menuButton.focus();
     }
   });
-  fields.category.onchange = () => syncEditorOptions(true);
-  fields.option.onchange = syncEditorFields;
+  get('optionTabs').onclick = event => {
+    const button = event.target.closest('[data-dashboard]');
+    if (button && !busy) showOptionDashboard(button.dataset.dashboard);
+  };
+  get('optionSearch').oninput = drawOptionList;
+  get('addOption').onclick = () => {
+    editOption();
+    fields.label.focus();
+  };
   editor.onsubmit = async event => {
     event.preventDefault();
-    if (!elevated() || screen !== 'options' || catalogState !== 'shared') return;
-    const existing = selectedOption();
-    const category = fields.category.value;
+    if (!elevated() || screen !== 'options' || catalogState !== 'shared' || busy) return;
+    const existing = editingOption;
+    const dashboard = optionDashboard;
+    const category = optionDashboards[dashboard].category;
     const label = fields.label.value.trim();
+    const type = new FormData(editor).get('optionType');
+    const error = get('optionError');
+    error.textContent = '';
+    get('optionSuccess').textContent = '';
     const buildings = category === 'location'
       ? [...new Set(fields.buildings.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean))]
       : [];
-    if (!label) { say('Enter an option label.'); return; }
+    if (!label) { error.textContent = 'Enter an option name.'; return; }
+    if (category !== 'service' && !type) { error.textContent = 'Choose one option.'; return; }
     if (buildings.some(value => Array.from(value).length > 80)) {
-      say('Building locations must be 80 characters or fewer.');
+      error.textContent = 'Building locations must be 80 characters or fewer.';
       return;
     }
-    const values = { category, label, buildings, requires_location: category === 'action' && fields.requiresLocation.checked };
-    const saved = await save(() => existing
-      ? client.from('job_options').update(values).eq('id', existing.id).select('id').single()
-      : client.from('job_options').insert(values));
-    if (saved && viewRole === 'operations' && fields.category.value === category &&
-      fields.option.value === (existing ? String(existing.id) : '')) syncEditorFields();
+    const values = {label, buildings, requires_location: category === 'action' && fields.requiresLocation.checked,
+      classification: category === 'location' ? type : null, eligibility: category === 'action' ? type : null};
+    busy = true;
+    optionManager.inert = true;
+    try {
+      const result = existing
+        ? await client.from('job_options').update(values).eq('id', existing.id).select('id').single()
+        : await client.from('job_options').insert({...values, category}).select('id').single();
+      if (result.error) { error.textContent = result.error.message; return; }
+      await refresh();
+      if (screen !== 'options' || optionDashboard !== dashboard) return;
+      editOption(dashboardOptions().find(option => option.id === result.data.id));
+      get('optionSuccess').textContent = label + (existing ? ' saved in ' : ' added to ') + optionDestination(category, type) + '.';
+    } catch {
+      error.textContent = 'Could not save the option. Try again.';
+    } finally {
+      optionManager.inert = false;
+      busy = false;
+    }
   };
   get('removeOption').onclick = async () => {
-    if (!elevated() || screen !== 'options' || catalogState !== 'shared') return;
-    const existing = selectedOption();
-    if (existing && await confirmAction('Remove "' + existing.label + '" from the dropdown?', 'Remove option')) {
-      await save(() => client.from('job_options').delete().eq('id', existing.id).select('id').single());
-    }
+    if (!elevated() || screen !== 'options' || catalogState !== 'shared' || busy) return;
+    const existing = editingOption;
+    if (!existing || !await confirmAction('Remove "' + existing.label + '"?', 'Remove option')) return;
+    const saved = await save(async () => {
+      const result = await client.from('job_options').delete().eq('id', existing.id).select('id').single();
+      if (result.error?.code === '23503' && existing.category === 'location') {
+        return {error: {message: 'Reassign officers who use this location before removing it.'}};
+      }
+      return result;
+    });
+    if (screen !== 'options' || editingOption !== existing) return;
+    if (saved) {
+      editOption();
+      get('optionSuccess').textContent = existing.label + ' removed.';
+    } else get('optionError').textContent = get('notice').textContent;
   };
   title.onchange = syncLocation;
   location.onchange = () => {
@@ -1192,9 +1435,9 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
       ? `Request sent for ${job.p_title}${destination ? ' at ' + destination : ''}.`
       : 'Activity started.';
     const saved = await mutate('create_job', job, confirmation);
-    if (saved && profile === person && viewRole === role && generation === submittedFrom) {
+    if (saved && profile === person && viewRole === role && generation === submittedFrom + 1) {
       entry.reset();
-      syncLocation();
+      syncEntryOptions();
       if (role === 'post') {
         requestCards().reverse().find(card => !existingIds.has(card.dataset.jobId)
           && card.dataset.title === job.p_title && card.dataset.destination === destination)?.focus();
@@ -1658,10 +1901,9 @@ function renderProfileChoices() {
   const picker = get('profiles');
   const list = picker.querySelector('div');
   const focusedRole = list.contains(document.activeElement) ? document.activeElement.dataset.role : null;
-  const available = profile.role === 'admin' ? ['admin','supervisor','driver','post']
-    : profile.role === 'supervisor' ? ['supervisor','driver','post'] : profile.roles;
-  const roles = ['admin','supervisor','driver','post'].filter(role =>
-    available.includes(role) || (!elevated() && (role === 'driver' || role === 'post')));
+  const available = profile.roles;
+  const roles = ['admin','supervisor','driver','post','patrol'].filter(role =>
+    available.includes(role) || (!elevated() && (mobile(role) || role === 'post')));
   list.replaceChildren();
   for (const role of roles) {
     const allowed = available.includes(role);
@@ -1699,7 +1941,7 @@ async function loadPendingProfileRoles() {
   const personId = profile?.id;
   const session = loadedSessionId;
   const read = ++profileRoleRead;
-  if (!personId || elevated() || ['driver','post'].every(role => profile.roles.includes(role))) return;
+  if (!personId || elevated() || ['driver','post','patrol'].every(role => profile.roles.includes(role))) return;
   const {data, error} = await client.rpc('tracker_role_requests');
   if (error || read !== profileRoleRead || profile?.id !== personId || loadedSessionId !== session) return;
   const pending = new Set(data.map(request => request.role));
@@ -1860,16 +2102,17 @@ function approvalCell(cell, person) {
 
 async function refreshDirectory(current) {
   const accounts = screen === 'accounts';
-  const [{data, error}, requests] = await Promise.all([
+  const [{data, error}, requests, locations] = await Promise.all([
     client.rpc('staff_directory', {p_accounts: accounts}),
-    accounts ? null : client.rpc('tracker_role_requests', {p_review: true})
+    accounts ? null : client.rpc('tracker_role_requests', {p_review: true}),
+    accounts ? null : client.from('job_options').select('id,label').eq('category', 'location').order('label')
   ]);
   if (current !== generation) return;
   if (error) return say(error.message);
-  const snapshot = JSON.stringify([data, requests?.data, requests?.error]);
+  const snapshot = JSON.stringify([data, requests, locations]);
   if (previousRows === snapshot) return;
   previousRows = snapshot;
-  renderDirectory(data, accounts, requests);
+  renderDirectory(data, accounts, requests, locations);
 }
 function renderRoleRequests(requests, error) {
   const section = node('section', '', 'role-review');
@@ -1913,13 +2156,14 @@ function renderRoleRequests(requests, error) {
 }
 
 
-function renderDirectory(data, accounts, requests) {
+function renderDirectory(data, accounts, requests, locations) {
   const panel = get('directory');
   const table = node('table');
   const header = table.createTHead().insertRow();
   const columns = accounts ? {email:'Email', full:'Full name', nickname:'Nickname',
     roles:'Roles', verified:'Email confirmed', approved:'Admin confirmed'}
-    : {full:'Full name', nickname:'Nickname', supervisor:'Supervisor', driver:'Driver', post:'Officer'};
+    : {full:'Full name', nickname:'Nickname', supervisor:'Supervisor', driver:'Driver',
+      patrol:'Foot Patrol / Firewatch', post:'Officer', assigned_post_id:'Assigned officer post'};
   if (!(sortField in columns)) sortField = 'full';
   for (const [key,label] of Object.entries(columns)) {
     const th = node('th');
@@ -1927,7 +2171,7 @@ function renderDirectory(data, accounts, requests) {
     button.onclick = () => {
       ascending = sortField !== key || !ascending;
       sortField = key;
-      renderDirectory(data, accounts, requests);
+      renderDirectory(data, accounts, requests, locations);
     };
     th.append(button);
     header.append(th);
@@ -1936,6 +2180,7 @@ function renderDirectory(data, accounts, requests) {
   const value = person => {
     if (sortField === 'approved') return person.blocked ? 'blocked' : person.approved ? 'approved' : 'pending';
     if (sortField in views) return String(person.roles.includes(sortField));
+    if (sortField === 'assigned_post_id') return locations?.data?.find(post => post.id === person.assigned_post_id)?.label || '';
     return String(person[sortField] ?? '');
   };
   data.sort((a,b) => value(a).localeCompare(value(b)) * (ascending ? 1 : -1));
@@ -1963,7 +2208,7 @@ function renderDirectory(data, accounts, requests) {
       remove.onclick = () => deleteAccount(person);
       row.insertCell().append(remove);
     } else {
-      for (const role of ['supervisor','driver','post']) {
+      for (const role of ['supervisor','driver','patrol','post']) {
         const box = node('input');
         box.type = 'checkbox';
         box.checked = person.roles.includes(role);
@@ -1978,12 +2223,33 @@ function renderDirectory(data, accounts, requests) {
           let change = box.checked ? 'removing the ' : 'adding the ';
           change += views[role] + ' role ' + (box.checked ? 'from ' : 'for ') + person.full + '.';
           if (!roles.size) change += ' This removes all app access.';
-          else if (role === 'supervisor' && !box.checked) change += ' This also grants Driver and Officer access.';
+          else if (role === 'supervisor' && !box.checked) change += ' This also grants Officer, Driver, and Foot Patrol / Firewatch access.';
           if (!confirm('You are ' + change + '\n\nAre you sure you want to make this change?')) return;
           changeStaff(person, 'roles', [...roles]);
         };
         row.insertCell().append(box);
       }
+      const postCell = row.insertCell();
+      if (person.roles.includes('post') && locations?.data) {
+        const select = node('select');
+        select.setAttribute('aria-label', 'Assigned officer post for ' + person.full);
+        select.append(new Option('Unassigned', ''), ...locations.data.map(post => new Option(post.label, post.id)));
+        select.value = person.assigned_post_id ?? '';
+        select.onchange = async () => {
+          const postId = select.value;
+          select.value = person.assigned_post_id ?? '';
+          if (busy) return;
+          select.disabled = true;
+          try {
+            await save(() => client.rpc('assign_officer_post', {
+              p_id: person.id, p_revision: person.revision, p_post_id: postId || null
+            }), 'Officer post updated.');
+          } finally {
+            select.disabled = false;
+          }
+        };
+        postCell.append(select);
+      } else postCell.textContent = locations?.error && person.roles.includes('post') ? 'Locations unavailable' : '—';
     }
   }
   panel.replaceChildren();
