@@ -1312,6 +1312,7 @@ function sessionId(session) {
 }
 
 async function showSession(session) {
+  window.dispatchTheme.use(null);
   if (patrolPostDialog.open) patrolPostDialog.close();
   dispatchPostPicker.hidden = true;
   dispatchPostPicker.open = false;
@@ -1378,6 +1379,7 @@ async function showSession(session) {
     return;
   }
   profile = data;
+  window.dispatchTheme.use(profile);
   get('manageProfile').hidden = false;
   say('');
   await showView(elevated() ? 'operations' : profile.role);
@@ -1863,8 +1865,75 @@ async function withCurrentPassword(email, password, update) {
   }
 }
 
+function setupDisplaySettings() {
+  const theme = window.dispatchTheme;
+  const palette = get('displayPalette');
+  const dark = get('displayDark');
+  const controls = get('displayControls');
+  const status = get('displayStatus');
+  palette.append(node('span'));
+  for (const family of theme.families) palette.append(node('span', family, 'display-family'));
+  for (const [index, colors] of theme.swatches.entries()) {
+    palette.append(node('span', theme.shades[index], 'display-shade'));
+    for (const color of colors) {
+      const label = node('label', '', 'display-swatch');
+      label.title = color.name;
+      label.style.setProperty('--swatch', color.value);
+      const input = node('input');
+      input.type = 'radio';
+      input.name = 'displayColor';
+      input.value = color.id;
+      input.setAttribute('aria-label', color.name);
+      label.append(input);
+      palette.append(label);
+    }
+  }
+
+  function show(preferences, message = '') {
+    const color = theme.colors.get(preferences.display_color) || theme.colors.get(theme.defaults.display_color);
+    dark.checked = preferences.display_dark === true;
+    for (const input of palette.querySelectorAll('input')) input.checked = input.value === color.id;
+    status.textContent = message || color.name + ' · ' + (dark.checked ? 'Dark mode' : 'Light mode');
+  }
+
+  controls.onchange = async () => {
+    if (!profile || controls.disabled) return;
+    if (busy) {
+      show(profile, 'Wait for the current change to finish, then try again.');
+      return;
+    }
+    const sessionProfile = profile;
+    const selection = {
+      display_color: palette.querySelector(':checked')?.value || theme.defaults.display_color,
+      display_dark: dark.checked
+    };
+    busy = controls.disabled = true;
+    theme.use(selection);
+    show(selection, 'Saving display settings…');
+    let message;
+    try {
+      const {error} = await client.rpc('update_dispatch_display', {
+        p_color: selection.display_color, p_dark: selection.display_dark
+      });
+      if (error) message = error.message;
+      else if (profile === sessionProfile) Object.assign(profile, selection);
+    } catch {
+      message = 'Could not save display settings. Try again.';
+    } finally {
+      busy = controls.disabled = false;
+      if (profile === sessionProfile) {
+        theme.use(profile);
+        show(profile, message);
+      } else if (profile) show(profile);
+    }
+  };
+
+  return show;
+}
+
 function setupProfileSettings() {
   const settings = get('profileSettings');
+  const showDisplaySettings = setupDisplaySettings();
   const nameForms = [...settings.querySelectorAll('[data-name]')];
   const passwordForm = get('profilePassword');
   const emailForm = get('profileEmail');
@@ -1912,6 +1981,7 @@ function setupProfileSettings() {
     screen = 'profile';
     get('workspace').hidden = true;
     get('home').hidden = false;
+    showDisplaySettings(profile);
     for (const form of nameForms) {
       const input = form.elements[form.dataset.name];
       input.defaultValue = input.value = data[form.dataset.name] ?? '';

@@ -121,3 +121,7 @@ Open the same job as the requester and assigned driver. Send a public message an
 6. In **Option & Field Management**, review action eligibility and location classifications. A building post needs a unique number from 0 to 999. Other location types do not use a building number.
 
 In staging, verify one standard request and one building request with separate Officer, Foot Patrol / Firewatch, Driver, and manager sessions. Confirm the building request stays in patrol dispatch when adding driver assistance. Try both claim and completion orders, verify that the optional note appears on the Driver card and in **Communicate** after claim, and confirm that canceling the dialog leaves the request unchanged. Use two responders to try claiming the same slot at once, and submit assistance from two eligible sessions to verify that the request gets one Driver slot and at most one initial note.
+
+## Enable account display settings
+
+Apply [display-settings.sql](supabase/display-settings.sql) after the building self-assignment migration. Deploy the updated Worker before deploying the frontend, including `theme.js`. In **Manage Profile → Display settings**, choose a color and dark mode. The app saves each change to the signed-in account. Before sign-in, the app uses light mode from 7:00 AM through 7:00 PM and dark mode from 7:01 PM through 6:59 AM, using the device’s local time.
