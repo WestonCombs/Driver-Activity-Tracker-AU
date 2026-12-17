@@ -869,6 +869,7 @@ async function refresh() {
     if (profile === currentProfile) return showSession(data.session);
     return;
   }
+  if (get('profiles').open && pendingProfileRoles.size) loadPendingProfileRoles().catch(() => {});
   if (!screen || !viewRole) return;
   if (screen === 'profile') return;
   if (screen === 'accounts' || screen === 'roles') return refreshDirectory(current);
@@ -1701,7 +1702,9 @@ async function loadPendingProfileRoles() {
   if (!personId || elevated() || ['driver','post'].every(role => profile.roles.includes(role))) return;
   const {data, error} = await client.rpc('tracker_role_requests');
   if (error || read !== profileRoleRead || profile?.id !== personId || loadedSessionId !== session) return;
-  pendingProfileRoles = new Set(data.map(request => request.role));
+  const pending = new Set(data.map(request => request.role));
+  if (pending.size === pendingProfileRoles.size && [...pending].every(role => pendingProfileRoles.has(role))) return;
+  pendingProfileRoles = pending;
   if (get('profiles').open) renderProfileChoices();
 }
 
@@ -1879,23 +1882,31 @@ function renderRoleRequests(requests, error) {
     const row = node('div', '', 'role-review-row');
     const details = node('div');
     details.append(node('strong', request.name), node('small', views[request.role] + ' · ' + format(request.requested_at), 'muted'));
+    const actions = node('div', '', 'role-review-actions');
     const approve = node('button', 'Approve ' + views[request.role]);
-    approve.type = 'button';
-    approve.setAttribute('aria-label', 'Approve ' + views[request.role] + ' access for ' + request.name);
-    approve.onclick = async () => {
-      if (busy || screen !== 'roles' || !elevated()) return;
-      approve.disabled = true;
-      try {
-        await save(() => client.rpc('approve_tracker_role', {
-          p_user_id: request.user_id, p_role: request.role
-        }), views[request.role] + ' access approved for ' + request.name + '.');
-      } catch {
-        say('Could not approve the request. Try again.');
-      } finally {
-        approve.disabled = false;
-      }
-    };
-    row.append(details, approve);
+    const deny = node('button', 'Deny', 'secondary');
+    for (const button of [approve, deny]) {
+      const approving = button === approve;
+      const action = approving ? 'Approve' : 'Deny';
+      button.type = 'button';
+      button.setAttribute('aria-label', action + ' ' + views[request.role] + ' access for ' + request.name);
+      button.onclick = async () => {
+        if (busy || screen !== 'roles' || !elevated()) return;
+        approve.disabled = deny.disabled = true;
+        try {
+          const params = {p_user_id: request.user_id, p_role: request.role};
+          if (!approving) params.p_requested_at = request.requested_at;
+          await save(() => client.rpc(approving ? 'approve_tracker_role' : 'deny_tracker_role', params),
+            views[request.role] + ' access ' + (approving ? 'approved' : 'denied') + ' for ' + request.name + '.');
+        } catch {
+          say('Could not ' + action.toLowerCase() + ' the request. Try again.');
+        } finally {
+          approve.disabled = deny.disabled = false;
+        }
+      };
+    }
+    actions.append(approve, deny);
+    row.append(details, actions);
     section.append(row);
   }
   return section;
