@@ -7,7 +7,7 @@ const methods = new Map([
   ['rpc/account_status', ['POST']],
   ['rpc/staff_directory', ['POST']],
   ['rpc/manage_staff', ['POST']],
-  ['rpc/assign_officer_post', ['POST']],
+  ['rpc/select_dispatch_post', ['POST']],
   ['rpc/request_tracker_role', ['POST']],
   ['rpc/tracker_role_requests', ['POST']],
   ['rpc/approve_tracker_role', ['POST']],

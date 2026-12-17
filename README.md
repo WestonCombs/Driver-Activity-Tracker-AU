@@ -74,7 +74,7 @@ If you already applied the original job-comments migration, run supabase/job-com
 1. After both job comment migrations, run **supabase/accounts.sql** once in the Supabase SQL Editor. Existing staff keep their roles and shared name prompts. Both confirmation flags start true for those rows. Check that at least one Admin exists.
 2. Deploy **gateway/worker.js** to the existing Cloudflare Worker with its existing settings. Deploy the frontend including **icons/** to Render.
 3. In Supabase Authentication, enable email and password with **Confirm email** on. Set Site URL and allowed redirect URLs to the deployed app URL. Configure SMTP for delivery to staff addresses. Paste **supabase/confirm-signup.html** into the Confirm signup template and use “Confirm your AU Dispatch Hub account” as the subject. Enable new user signups last.
-4. Test registration with a new address. Confirm the email and open Manager tools → User management as an Admin. Review the requested roles before approving. Manage roles includes approved accounts with zero roles so a manager can restore access. Remove Supervisor first to edit its included roles individually.
+4. Test registration with a new address. Confirm the email and open Manager tools → User management as an Admin. Review the requested roles before approving. Manage Account Permissions includes approved accounts with zero roles so a manager can restore access. Remove Supervisor first to edit its included roles individually.
 
 For a new Admin, create an auto-confirmed Auth user in Supabase and insert its staff row with role `admin`. For an existing staff member, update the role in Supabase. Admins bypass the app approval checks and are excluded from both management tables. Never grant admin through user metadata.
 
@@ -87,7 +87,7 @@ Blocking denies protected requests immediately. The app checks access every five
 3. Set the minimum password length to **6** with no required character classes or leaked-password filter. Enable **Require current password** for password updates and leave the separate **Require reauthentication when changing password** setting disabled. The reset flow uses a recovery session.
 4. Paste **supabase/reset-password.html** into the **Reset Password** email template. Keep SMTP enabled and allow the deployed app URL as a redirect.
 5. Deploy the updated Worker before deploying the frontend. With a test account, verify password reset, password changes, and the yellow email status before the new address is confirmed. Verify the old address still signs in while the change is pending, then confirm the new address and test sign-in with it.
-6. In **Manage roles**, verify that canceling a role change leaves the checkbox and the account's access unchanged. In **User management**, cancel each deletion prompt with a test account before testing a fully confirmed deletion and registering the same email again.
+6. In **Manage Account Permissions**, verify that canceling a role change leaves the checkbox and the account's access unchanged. In **User management**, cancel each deletion prompt with a test account before testing a fully confirmed deletion and registering the same email again.
 
 Account deletion removes the Supabase identity and staff record and preserves job and audit history. The app records the deletion in the audit log.
 
@@ -99,7 +99,7 @@ Run **supabase/account-change-history.sql** before deploying the account setting
 
 Run **supabase/account-role-review.sql** before deploying the updated account approval flow. Admins can adjust requested roles and approve the account in one operation.
 
-Run **supabase/role-requests.sql** and deploy the updated Worker before deploying the profile access request feature. Supervisors and admins can approve submitted Driver and Officer requests under **Manage roles**.
+Run **supabase/role-requests.sql** and deploy the updated Worker before deploying the profile access request feature. Supervisors and admins can approve submitted Driver and Officer requests under **Manage Account Permissions**.
 
 Run **supabase/role-request-denial.sql** after **role-requests.sql** and deploy the updated Worker before deploying the Deny button. Denied requests leave the shared queue and staff can submit a new request.
 
@@ -114,9 +114,10 @@ Open the same job as the requester and assigned driver. Send a public message an
 ## Enable Foot Patrol / Firewatch dispatch
 
 1. Apply [dispatch-hub-1.1.sql](supabase/dispatch-hub-1.1.sql) after the job communication, account role review, and role request denial migrations. Existing job routing stays in place. The migration classifies ADC2 POST and ADC3 POST as building posts, classifies the other locations as standard posts, and marks existing mobile actions as Drivers only.
-2. Deploy the updated Worker and frontend together with the migration. Include `icons/patrol.png` in the frontend deploy.
-3. In **Manager tools → Manage roles**, use **Assigned officer post** to assign each officer account its dispatch origin before taking requests. Each account has one assigned post. If officers share credentials, use a separate shared account for each post that needs its own routing. Officers select the work location independently on the request form. Manager previews with job controls enabled use the selected work location as the origin when the manager has no assigned post.
-4. Grant **Foot Patrol / Firewatch** to responders in **Manage roles**, or approve their role requests. Supervisors and admins can preview the patrol dashboard under the same controls as Driver and Officer previews.
-5. In **Option & Field Management**, review action eligibility and location classifications. Shared actions appear in both mobile menus. Changing a post classification affects future requests. Reassign officers before removing a location they are assigned to.
+2. Apply [building-self-assignment.sql](supabase/building-self-assignment.sql) after the 1.1 migration. It assigns building numbers 2 and 3 to the ADC2 and ADC3 building posts, including sites that renamed them to ADC2 Building and ADC3 Building. Existing additional building posts receive available numbers. Review their numbers in **Option & Field Management → Post Locations**.
+3. Deploy the updated Worker before the frontend, including the images under `icons/`. The Worker serves the new self-assignment call with its existing settings.
+4. Grant **Foot Patrol / Firewatch** access in **Manager tools → Manage Account Permissions**, or approve the responder’s request there.
+5. Officers choose their post in the header before submitting, separately from the work location. Patrol staff choose their building when opening the Patrol profile and can change it in the header. Selections are saved for the current sign-in session, including when staff share an account. Users should choose their post when first signing in after the update.
+6. In **Option & Field Management**, review action eligibility and location classifications. A building post needs a unique number from 0 to 999. Other location types do not use a building number.
 
 In staging, verify one standard request and one building request with separate Officer, Foot Patrol / Firewatch, Driver, and manager sessions. Confirm the building request stays in patrol dispatch when adding driver assistance. Try both claim and completion orders, verify that the optional note appears on the Driver card and in **Communicate** after claim, and confirm that canceling the dialog leaves the request unchanged. Use two responders to try claiming the same slot at once, and submit assistance from two eligible sessions to verify that the request gets one Driver slot and at most one initial note.

@@ -3,7 +3,7 @@ import { supabaseUrl, supabasePublishableKey, trackerGatewayUrl } from './config
 
 const views = { post: 'Officer', driver: 'Driver', patrol: 'Foot Patrol / Firewatch', supervisor: 'Supervisor', admin: 'Admin' };
 const screens = { post: 'Service Requests', driver: 'Driver Activity', patrol: 'Foot Patrol / Firewatch Activity', glance: 'At a Glance',
-  details: 'More Details', accounts: 'User management', roles: 'Manage roles', options: 'Option & Field Management', audit: 'Audit Log', recent: 'Recent requests' };
+  details: 'More Details', accounts: 'User management', roles: 'Manage Account Permissions', options: 'Option & Field Management', audit: 'Audit Log', recent: 'Recent requests' };
 const statuses = { Pending: 'pending', 'In progress': 'in-progress', Complete: 'complete' };
 const activityColumns = ['ID', 'Type', 'Requested by', 'Location', 'Service / Action',
   'Assigned to', 'Status', 'Requested / Started', 'Claimed', 'Completed', 'Duration', 'Notes'];
@@ -133,13 +133,21 @@ function syncEntryOptions() {
 }
 
 const optionDashboards = {
-  post: {category: 'service', list: 'Officer Services', item: 'Service request', add: 'Add New Service Request for Officers'},
-  driver: {category: 'action', list: 'Driver Actions', item: 'Action', add: 'Add New Action for Drivers'},
-  patrol: {category: 'action', list: 'Foot Patrol / Firewatch Actions', item: 'Action', add: 'Add New Action for Foot Patrol / Firewatch'},
-  location: {category: 'location', list: 'Post Locations', item: 'Location', add: 'Add New Location'}
+  post: {category: 'service', list: 'Officer Services', item: 'Service Request', short: 'service', add: 'Add New Service Request for Officers'},
+  driver: {category: 'action', list: 'Actions', item: 'Action', short: 'action', add: 'Add New Action for Drivers'},
+  patrol: {category: 'action', list: 'Actions', item: 'Action', short: 'action', add: 'Add New Action for Foot Patrol / Firewatch'},
+  location: {category: 'location', list: 'Locations', item: 'Location', short: 'location', add: 'Add New Location'}
 };
 const classificationLabels = {building: 'Building post', standard: 'Standard post', offsite: 'Offsite location'};
 const eligibilityLabels = {driver: 'Drivers only', patrol: 'Foot Patrol / Firewatch only', shared: 'All mobile patrol units'};
+const optionTypeHelp = {
+  driver: 'Only drivers can perform this action.',
+  patrol: 'Only Foot Patrol / Firewatch can perform this action.',
+  shared: 'Both drivers and Foot Patrol / Firewatch can perform this action.',
+  building: 'Requests go to Foot Patrol / Firewatch first. The officer or assigned responder can add Driver Assistance.',
+  standard: 'Requests go directly to drivers.',
+  offsite: 'Use for locations outside the site.'
+};
 let optionDashboard = 'post';
 let editingOption = null;
 
@@ -149,7 +157,7 @@ function dashboardOptions() {
 
 function optionDestination(category, type) {
   if (category === 'location') return 'the location catalog for all dashboards';
-  if (category === 'service') return 'the Officer dashboard';
+  if (category === 'service') return 'Officer Services on the Officer dashboard';
   if (type === 'shared') return 'both the Driver and Foot Patrol / Firewatch dashboards';
   return type ? 'the ' + views[type] + ' dashboard' : '';
 }
@@ -157,6 +165,11 @@ function optionDestination(category, type) {
 function syncOptionDestination() {
   const category = optionDashboards[optionDashboard].category;
   const type = new FormData(editor).get('optionType');
+  const buildingPost = category === 'location' && type === 'building';
+  get('buildingsLabel').hidden = !buildingPost;
+  get('buildingNumberLabel').hidden = !buildingPost;
+  fields.buildingNumber.required = buildingPost;
+  fields.buildingNumber.disabled = !buildingPost;
   const destination = optionDestination(category, type);
   get('optionDestination').textContent = destination
     ? (editingOption ? 'Appears in ' : 'Adds to ') + destination + '.'
@@ -167,15 +180,17 @@ function drawOptionList() {
   const list = get('optionList');
   const search = get('optionSearch').value.trim().toLowerCase();
   list.replaceChildren();
-  for (const option of dashboardOptions()) {
+  const choices = dashboardOptions();
+  get('optionListTitle').textContent = optionDashboards[optionDashboard].list + ' (' + choices.length + ')';
+  for (const option of choices) {
     if (!option.label.toLowerCase().includes(search)) continue;
     const button = node('button', option.label, 'option-row');
     button.type = 'button';
     button.setAttribute('aria-pressed', String(option.id === editingOption?.id));
-    const label = option.eligibility === 'shared' ? 'Shared'
-      : eligibilityLabels[option.eligibility] || classificationLabels[option.classification];
-    if (label) button.append(node('span', label, option.eligibility === 'shared' ? 'option-badge shared' : 'option-badge'));
-    button.onclick = () => editOption(option);
+    const label = {shared:'Shared', driver:'Driver only', patrol:'Foot only'}[option.eligibility]
+      || classificationLabels[option.classification];
+    if (label) button.append(node('span', label, 'option-badge ' + (option.eligibility || option.classification)));
+    button.onclick = () => openOptionEditor(option);
     list.append(button);
   }
   if (!list.children.length) list.append(node('p', 'No matching options.', 'muted'));
@@ -186,11 +201,12 @@ function editOption(option = null) {
   const config = optionDashboards[optionDashboard];
   const action = config.category === 'action';
   const location = config.category === 'location';
-  get('optionEditorTitle').textContent = option ? 'Edit ' + config.item.toLowerCase() : config.add;
+  get('optionEditorTitle').textContent = option ? 'Edit ' + config.item : config.add;
   get('optionName').textContent = config.item + ' name';
   fields.label.value = option?.label ?? '';
   fields.requiresLocation.checked = option?.requires_location ?? false;
   fields.buildings.value = option?.buildings.join('\n') ?? '';
+  fields.buildingNumber.value = option?.building_number ?? '';
   get('requiresLocationLabel').hidden = !action;
   get('buildingsLabel').hidden = !location;
   get('optionTypes').hidden = !action && !location;
@@ -204,17 +220,29 @@ function editOption(option = null) {
     input.name = 'optionType';
     input.value = value;
     input.required = true;
-    input.checked = value === (option?.eligibility || option?.classification);
+    input.checked = value === (option?.eligibility || option?.classification || (action ? optionDashboard : null));
     input.onchange = syncOptionDestination;
-    label.append(input, text);
+    const description = node('span', text);
+    description.append(node('small', optionTypeHelp[value]));
+    label.append(input, description);
     choices.append(label);
   }
   get('saveOption').textContent = option ? 'Save changes' : 'Add ' + config.item.toLowerCase();
   get('removeOption').hidden = !option;
+  get('removeOption').textContent = 'Remove ' + config.item.toLowerCase();
+  get('cancelOption').hidden = Boolean(option);
+  get('cancelOption').disabled = !dashboardOptions().length;
   get('optionError').textContent = '';
   get('optionSuccess').textContent = '';
   syncOptionDestination();
   drawOptionList();
+}
+
+function openOptionEditor(option = null) {
+  if (busy) return;
+  editOption(option);
+  if (matchMedia('(max-width: 780px)').matches) editor.scrollIntoView({block:'start'});
+  if (!option) fields.label.focus({preventScroll:true});
 }
 
 function showOptionDashboard(dashboard) {
@@ -222,16 +250,102 @@ function showOptionDashboard(dashboard) {
   for (const button of get('optionTabs').querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.dashboard === dashboard));
   }
-  get('optionPosition').textContent = views[dashboard] ? 'You are currently viewing the ' + views[dashboard] + ' dashboard' : '';
-  get('optionListTitle').textContent = optionDashboards[dashboard].list;
-  get('optionScope').textContent = mobile(dashboard) ? 'Shared actions appear in both mobile patrol menus. Edits apply to both.'
-    : dashboard === 'post' ? 'Manage the services officers can request.' : 'Manage the post locations available on every dashboard.';
+  const position = get('optionPosition');
+  position.replaceChildren();
+  if (views[dashboard]) position.append('You are currently viewing the ', node('strong', views[dashboard]), ' dashboard.');
+  else position.textContent = 'Post locations apply to every dashboard.';
+  const config = optionDashboards[dashboard];
+  get('addOption').textContent = '+ Add ' + config.short;
+  const scope = get('optionScope');
+  if (mobile(dashboard)) scope.replaceChildren(node('span', 'Shared', 'option-badge shared'),
+    ' actions appear in both mobile patrol menus. Edits apply to both.');
+  else scope.textContent = dashboard === 'post' ? 'Manage the services officers can request.' : 'Manage post types for all roles.';
+  get('optionSearch').placeholder = 'Search ' + config.list.toLowerCase();
+  get('optionSearch').setAttribute('aria-label', get('optionSearch').placeholder);
   get('optionSearch').value = '';
   editOption(dashboardOptions()[0]);
 }
 
+const dispatchPostPicker = get('dispatchPostPicker');
+const patrolPostDialog = get('patrolPostDialog');
+let dispatchPostKey = '';
+
+function availablePosts(role) {
+  const locations = choicesFor('location');
+  return role === 'patrol'
+    ? locations.filter(post => post.isBuildingPost && post.building_number != null)
+      .sort((a, b) => a.building_number - b.building_number)
+    : locations;
+}
+
+function postChoiceLabel(post, role) {
+  return role === 'patrol' ? post.building_number + ' · ' + post.label : post.label;
+}
+
+async function chooseDispatchPost(role, postId) {
+  if (busy) return 'Another change is being saved. Try again.';
+  busy = true;
+  try {
+    const {error} = await client.rpc('select_dispatch_post', {p_role: role, p_post_id: postId});
+    if (error) return error.message;
+    dispatchPostPicker.open = false;
+    if (patrolPostDialog.open) patrolPostDialog.close();
+    await refresh();
+  } catch {
+    return 'Could not save your assignment. Try again.';
+  } finally {
+    busy = false;
+  }
+}
+
+function renderDispatchPost(access) {
+  const role = viewRole;
+  if (role !== 'post' && role !== 'patrol') return;
+  const posts = availablePosts(role);
+  const selectedId = role === 'patrol' ? access.patrol_post_id : access.officer_post_id;
+  const selected = posts.find(post => post.id === selectedId);
+  const summary = get('dispatchPostSummary');
+  dispatchPostPicker.hidden = false;
+  const key = JSON.stringify([role, selectedId, posts, canWork()]);
+  if (key === dispatchPostKey) return;
+  dispatchPostKey = key;
+  summary.textContent = selected ? (role === 'patrol' ? 'Building ' + selected.building_number : selected.label)
+    : role === 'patrol' ? 'Choose building' : 'Choose officer post';
+  summary.title = selected?.label || '';
+  const list = get('dispatchPostChoices');
+  list.replaceChildren();
+  if (!posts.length) list.append(node('p', 'No posts available.'));
+  for (const post of posts) {
+    const button = node('button', postChoiceLabel(post, role));
+    button.type = 'button';
+    button.disabled = !canWork();
+    button.setAttribute('aria-pressed', String(post.id === selectedId));
+    button.onclick = async () => {
+      const error = await chooseDispatchPost(role, post.id);
+      if (error) say(error);
+    };
+    list.append(button);
+  }
+}
+
+function promptPatrolPost() {
+  if (viewRole !== 'patrol' || !canWork() || patrolPostDialog.open) return;
+  const select = get('patrolPostSelect');
+  const posts = availablePosts('patrol');
+  select.replaceChildren(new Option('Choose a building…', ''),
+    ...posts.map(post => new Option(postChoiceLabel(post, 'patrol'), post.id)));
+  const selected = get('dispatchPostChoices').querySelector('[aria-pressed=true]');
+  if (selected) select.selectedIndex = [...get('dispatchPostChoices').children].indexOf(selected) + 1;
+  get('savePatrolPost').disabled = !posts.length;
+  get('patrolPostError').textContent = posts.length ? '' : 'No building posts are available.';
+  patrolPostDialog.showModal();
+}
+
 async function showView(role, nextScreen = role === 'operations' ? 'glance' : role, selection = currentSelection()) {
   closeProfileSettings();
+  const enteringPatrol = role === 'patrol' && viewRole !== 'patrol';
+  dispatchPostPicker.hidden = role !== 'post' && role !== 'patrol';
+  dispatchPostPicker.open = false;
   const keepEntry = role === viewRole && (nextScreen === 'recent' || screen === 'recent');
   viewRole = role;
   screen = nextScreen;
@@ -277,6 +391,7 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   if (role !== 'operations') syncEntryOptions();
   else if (screen === 'options') showOptionDashboard('post');
   await refresh();
+  if (enteringPatrol) promptPatrolPost();
 }
 
 function badge(job, label = job.status) {
@@ -954,11 +1069,12 @@ async function refreshAudit(current) {
 }
 
 let page = 0;
-function jobsForView(query) {
+function jobsForView(query, access) {
   if (viewRole === 'post') return query.or('creator_session.eq.' + profile.session_id + ',and(creator_session.is.null,creator.eq.' + profile.id + ')');
   if (viewRole === 'patrol') {
     query.eq('dispatch_role', 'patrol');
-    if (screen === 'recent') query.eq('patrol_session', profile.session_id);
+    if (screen === 'recent' || access.patrol_post_id == null) query.eq('patrol_session', profile.session_id);
+    else query.eq('patrol_queue_job', true);
   }
   if (viewRole === 'driver') {
     query.or('dispatch_role.eq.driver,assistance_requested_at.not.is.null');
@@ -1080,13 +1196,13 @@ async function refresh() {
   }
   const managing = screen === 'options';
   const recent = screen === 'recent';
-  const scopedJobs = managing ? null : jobsForView(client.from('jobs').select(jobListColumns));
+  const scopedJobs = managing ? null : jobsForView(client.from('jobs').select(jobListColumns), access.data);
   const [result, available, controls] = await Promise.all([
     recent ? scopedJobs.eq('status', 'Complete')
       .order('completed_at', {ascending: false, nullsFirst: false}).order('id', {ascending: false})
       .range(page * activityPageSize, (page + 1) * activityPageSize)
       : scopedJobs?.neq('status', 'Complete').order('created_at'),
-    client.from('job_options').select('id,category,label,requires_location,buildings,classification,eligibility,isBuildingPost').order('id'),
+    client.from('job_options').select('id,category,label,requires_location,buildings,classification,eligibility,isBuildingPost,building_number').order('id'),
     elevated() ? client.rpc('operator_controls_enabled') : { data: false }
   ]);
   if (generation !== current || profile !== currentProfile) return;
@@ -1096,10 +1212,15 @@ async function refresh() {
     const availableOptions = available.data;
     const nextCatalog = JSON.stringify(availableOptions);
     if (nextCatalog !== catalogKey) {
+      const previousCatalogSize = catalog.length;
       catalog = availableOptions;
       catalogKey = nextCatalog;
       if (viewRole !== 'operations') syncEntryOptions();
-      else if (managing) drawOptionList();
+      else if (managing) {
+        if (!editor.contains(document.activeElement) && !editingOption && !fields.label.value && !previousCatalogSize) {
+          editOption(dashboardOptions()[0]);
+        } else drawOptionList();
+      }
     }
   } else {
     if (managing) get('optionError').textContent = available.error.message;
@@ -1107,11 +1228,10 @@ async function refresh() {
   }
   operatorMultiUserControls = catalogState === 'shared' && controls.data === true;
   get('previewStatus').hidden = !elevated() || viewRole === 'operations' || operatorMultiUserControls;
+  renderDispatchPost(access.data);
   if (viewRole === 'post') {
-    const post = choicesFor('location').find(option => option.id === access.data.assigned_post_id);
-    get('officerPost').textContent = post ? 'Assigned post · ' + post.label : elevated()
-      ? 'Officer preview uses the work location as its post when no post is assigned.'
-      : 'Ask a manager to assign your officer post before submitting requests.';
+    const post = choicesFor('location').find(option => option.id === access.data.officer_post_id);
+    get('officerPost').textContent = post ? 'Assigned post · ' + post.label : 'Choose your officer post in the header.';
   }
   if (catalogState === 'shared' && controls.error) say('Could not load preview settings.');
   if (managing) return;
@@ -1128,7 +1248,7 @@ async function refresh() {
   const hasNext = recent && result.data.length > activityPageSize;
   const jobs = recent ? result.data.slice(0, activityPageSize) : result.data;
   updateUnreadBadges(jobs);
-  const key = JSON.stringify([page, jobs, hasNext, canWork(), access.data.assigned_post_id], omitUnreadCounts);
+  const key = JSON.stringify([page, jobs, hasNext, canWork(), access.data.officer_post_id, access.data.patrol_post_id], omitUnreadCounts);
   if (key === previousRows) return;
   previousRows = key;
   const records = get('records');
@@ -1144,7 +1264,8 @@ async function refresh() {
   const isMobile = mobile(viewRole);
   const mine = isMobile && jobs.find(job => ownSlot(job) && !slotFinished(job));
   get('submitJob').disabled = !canWork() || Boolean(mine) ||
-    (viewRole === 'post' && !elevated() && !access.data.assigned_post_id);
+    (viewRole === 'post' && access.data.officer_post_id == null) ||
+    (viewRole === 'patrol' && access.data.patrol_post_id == null);
   entry.hidden = isMobile && Boolean(mine);
   if (mine) active.append(node('h3', 'Current job'), driverItem(mine, 'Finish job', () => finishJobDialog(mine), !canWork(), true));
   records.replaceChildren(node('h3', viewRole === 'post' ? 'Your requests' : 'Request queue'));
@@ -1163,7 +1284,8 @@ async function refresh() {
       records.append(item(job));
     }
   }
-  if (!visible.length) records.append(node('p', isMobile ? 'No requests are waiting.' : 'You have no open requests.', 'muted'));
+  if (!visible.length) records.append(node('p', viewRole === 'patrol' && access.data.patrol_post_id == null
+    ? 'Choose a building to see its requests.' : isMobile ? 'No requests are waiting.' : 'You have no open requests.', 'muted'));
 }
 
 async function save(operation, success = 'Saved.') {
@@ -1190,6 +1312,10 @@ function sessionId(session) {
 }
 
 async function showSession(session) {
+  if (patrolPostDialog.open) patrolPostDialog.close();
+  dispatchPostPicker.hidden = true;
+  dispatchPostPicker.open = false;
+  dispatchPostKey = '';
   if (get('assistanceDialog').open) get('assistanceDialog').close();
   if (communicationDialog.open) communicationDialog.close();
   if (get('informationDialog').open) get('informationDialog').close();
@@ -1352,9 +1478,23 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     if (button && !busy) showOptionDashboard(button.dataset.dashboard);
   };
   get('optionSearch').oninput = drawOptionList;
-  get('addOption').onclick = () => {
-    editOption();
-    fields.label.focus();
+  get('addOption').onclick = () => openOptionEditor();
+  get('cancelOption').onclick = () => showOptionDashboard(optionDashboard);
+  fields.buildingNumber.oninput = () => {
+    fields.buildingNumber.value = fields.buildingNumber.value.replace(/[^0-9]/g, '').slice(0,3);
+  };
+  get('cancelPatrolPost').onclick = () => patrolPostDialog.close();
+  get('patrolPostForm').onsubmit = async event => {
+    event.preventDefault();
+    const button = get('savePatrolPost');
+    const cancel = get('cancelPatrolPost');
+    button.disabled = cancel.disabled = true;
+    try {
+      const error = await chooseDispatchPost('patrol', Number(get('patrolPostSelect').value));
+      get('patrolPostError').textContent = error || '';
+    } finally {
+      button.disabled = cancel.disabled = false;
+    }
   };
   editor.onsubmit = async event => {
     event.preventDefault();
@@ -1367,28 +1507,42 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     const error = get('optionError');
     error.textContent = '';
     get('optionSuccess').textContent = '';
-    const buildings = category === 'location'
+    const buildingPost = category === 'location' && type === 'building';
+    const number = fields.buildingNumber.value;
+    const buildings = buildingPost
       ? [...new Set(fields.buildings.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean))]
-      : [];
+      : existing?.buildings ?? [];
     if (!label) { error.textContent = 'Enter an option name.'; return; }
     if (category !== 'service' && !type) { error.textContent = 'Choose one option.'; return; }
+    if (buildingPost && !/^[0-9]{1,3}$/.test(number)) {
+      error.textContent = 'Enter a building number from 0 to 999.';
+      return;
+    }
     if (buildings.some(value => Array.from(value).length > 80)) {
       error.textContent = 'Building locations must be 80 characters or fewer.';
       return;
     }
     const values = {label, buildings, requires_location: category === 'action' && fields.requiresLocation.checked,
-      classification: category === 'location' ? type : null, eligibility: category === 'action' ? type : null};
+      classification: category === 'location' ? type : null, eligibility: category === 'action' ? type : null,
+      building_number: buildingPost ? Number(number) : null};
     busy = true;
     optionManager.inert = true;
     try {
       const result = existing
         ? await client.from('job_options').update(values).eq('id', existing.id).select('id').single()
         : await client.from('job_options').insert({...values, category}).select('id').single();
-      if (result.error) { error.textContent = result.error.message; return; }
+      if (result.error) {
+        error.textContent = result.error.message.includes('unique_building_number')
+          ? 'This building number is already in use.' : result.error.message;
+        return;
+      }
       await refresh();
       if (screen !== 'options' || optionDashboard !== dashboard) return;
+      if (category === 'action' && type !== 'shared' && type !== dashboard) showOptionDashboard(type);
+      get('optionSearch').value = '';
       editOption(dashboardOptions().find(option => option.id === result.data.id));
       get('optionSuccess').textContent = label + (existing ? ' saved in ' : ' added to ') + optionDestination(category, type) + '.';
+      get('optionList').querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
     } catch {
       error.textContent = 'Could not save the option. Try again.';
     } finally {
@@ -1400,13 +1554,7 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     if (!elevated() || screen !== 'options' || catalogState !== 'shared' || busy) return;
     const existing = editingOption;
     if (!existing || !await confirmAction('Remove "' + existing.label + '"?', 'Remove option')) return;
-    const saved = await save(async () => {
-      const result = await client.from('job_options').delete().eq('id', existing.id).select('id').single();
-      if (result.error?.code === '23503' && existing.category === 'location') {
-        return {error: {message: 'Reassign officers who use this location before removing it.'}};
-      }
-      return result;
-    });
+    const saved = await save(() => client.from('job_options').delete().eq('id', existing.id).select('id').single());
     if (screen !== 'options' || editingOption !== existing) return;
     if (saved) {
       editOption();
@@ -1485,6 +1633,7 @@ function drawer(open) {
 function closeMenus() {
   drawer(false);
   get('profiles').open = false;
+  dispatchPostPicker.open = false;
   accountMenu.open = false;
   document.querySelector('.choices')?.remove();
 }
@@ -1929,7 +2078,9 @@ function renderProfileChoices() {
       button.onclick = () => {
         closeMenus();
         activeProfile = role;
-        showView(['supervisor','admin'].includes(role) ? 'operations' : role);
+        const repeatPatrol = role === 'patrol' && viewRole === 'patrol';
+        showView(['supervisor','admin'].includes(role) ? 'operations' : role)
+          .then(() => { if (repeatPatrol) promptPatrolPost(); });
       };
     }
     list.append(button);
@@ -2102,17 +2253,16 @@ function approvalCell(cell, person) {
 
 async function refreshDirectory(current) {
   const accounts = screen === 'accounts';
-  const [{data, error}, requests, locations] = await Promise.all([
+  const [{data, error}, requests] = await Promise.all([
     client.rpc('staff_directory', {p_accounts: accounts}),
-    accounts ? null : client.rpc('tracker_role_requests', {p_review: true}),
-    accounts ? null : client.from('job_options').select('id,label').eq('category', 'location').order('label')
+    accounts ? null : client.rpc('tracker_role_requests', {p_review: true})
   ]);
   if (current !== generation) return;
   if (error) return say(error.message);
-  const snapshot = JSON.stringify([data, requests, locations]);
+  const snapshot = JSON.stringify([data, requests]);
   if (previousRows === snapshot) return;
   previousRows = snapshot;
-  renderDirectory(data, accounts, requests, locations);
+  renderDirectory(data, accounts, requests);
 }
 function renderRoleRequests(requests, error) {
   const section = node('section', '', 'role-review');
@@ -2156,14 +2306,14 @@ function renderRoleRequests(requests, error) {
 }
 
 
-function renderDirectory(data, accounts, requests, locations) {
+function renderDirectory(data, accounts, requests) {
   const panel = get('directory');
   const table = node('table');
   const header = table.createTHead().insertRow();
   const columns = accounts ? {email:'Email', full:'Full name', nickname:'Nickname',
     roles:'Roles', verified:'Email confirmed', approved:'Admin confirmed'}
     : {full:'Full name', nickname:'Nickname', supervisor:'Supervisor', driver:'Driver',
-      patrol:'Foot Patrol / Firewatch', post:'Officer', assigned_post_id:'Assigned officer post'};
+      patrol:'Foot Patrol / Firewatch', post:'Officer'};
   if (!(sortField in columns)) sortField = 'full';
   for (const [key,label] of Object.entries(columns)) {
     const th = node('th');
@@ -2171,7 +2321,7 @@ function renderDirectory(data, accounts, requests, locations) {
     button.onclick = () => {
       ascending = sortField !== key || !ascending;
       sortField = key;
-      renderDirectory(data, accounts, requests, locations);
+      renderDirectory(data, accounts, requests);
     };
     th.append(button);
     header.append(th);
@@ -2180,7 +2330,6 @@ function renderDirectory(data, accounts, requests, locations) {
   const value = person => {
     if (sortField === 'approved') return person.blocked ? 'blocked' : person.approved ? 'approved' : 'pending';
     if (sortField in views) return String(person.roles.includes(sortField));
-    if (sortField === 'assigned_post_id') return locations?.data?.find(post => post.id === person.assigned_post_id)?.label || '';
     return String(person[sortField] ?? '');
   };
   data.sort((a,b) => value(a).localeCompare(value(b)) * (ascending ? 1 : -1));
@@ -2229,27 +2378,6 @@ function renderDirectory(data, accounts, requests, locations) {
         };
         row.insertCell().append(box);
       }
-      const postCell = row.insertCell();
-      if (person.roles.includes('post') && locations?.data) {
-        const select = node('select');
-        select.setAttribute('aria-label', 'Assigned officer post for ' + person.full);
-        select.append(new Option('Unassigned', ''), ...locations.data.map(post => new Option(post.label, post.id)));
-        select.value = person.assigned_post_id ?? '';
-        select.onchange = async () => {
-          const postId = select.value;
-          select.value = person.assigned_post_id ?? '';
-          if (busy) return;
-          select.disabled = true;
-          try {
-            await save(() => client.rpc('assign_officer_post', {
-              p_id: person.id, p_revision: person.revision, p_post_id: postId || null
-            }), 'Officer post updated.');
-          } finally {
-            select.disabled = false;
-          }
-        };
-        postCell.append(select);
-      } else postCell.textContent = locations?.error && person.roles.includes('post') ? 'Locations unavailable' : '—';
     }
   }
   panel.replaceChildren();
