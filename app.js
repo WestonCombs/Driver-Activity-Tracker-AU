@@ -77,6 +77,7 @@ let profileReturn;
 const appUrl = window.location.origin + window.location.pathname;
 let recoveryToken = new URLSearchParams(window.location.hash.slice(1)).get('recovery_token');
 let recoveryAuth;
+let waitingForApproval = false;
 const accountMenu = get('accountMenu');
 const menuButton = accountMenu.querySelector('summary');
 const optionManager = get('optionManager');
@@ -853,6 +854,17 @@ async function refresh() {
   if (generation !== current || profile !== currentProfile) return;
   if (access.error) return accessError(access.error);
   if (access.data.roles.join() !== profile.roles.join()) {
+    if (profile.roles.every(role => access.data.roles.includes(role))) {
+      const {data, error} = await client.rpc('tracker_session');
+      if (current !== generation || profile !== currentProfile) return;
+      if (error) return accessError(error);
+      if (data && currentProfile.roles.every(role => data.roles.includes(role))) {
+        profile = data;
+        for (const role of profile.roles) pendingProfileRoles.delete(role);
+        renderProfiles();
+        return;
+      }
+    }
     const {data} = await client.auth.getSession();
     if (profile === currentProfile) return showSession(data.session);
     return;
@@ -976,6 +988,9 @@ async function showSession(session) {
   if (dialog.open) dialog.close();
   if (get('deleteAccountDialog').open) get('deleteAccountDialog').close();
   closeProfileSettings();
+  for (const id of ['discardAccessChanges', 'reviewAccountDialog', 'requestProfileDialog']) {
+    if (get(id).open) get(id).close();
+  }
   const current = ++generation;
   loadedSessionId = sessionId(session);
   profile = null;
@@ -990,14 +1005,16 @@ async function showSession(session) {
   page = 0;
   get('workspace').hidden = true;
   for (const id of ['active','records','otherJobs']) get(id).replaceChildren();
-  get('login').hidden = Boolean(session);
+  for (const card of document.querySelectorAll('main > .access-card')) card.hidden = true;
   accountMenu.hidden = !session;
   accountMenu.open = false;
   closeMenus();
   activeProfile = null;
+  pendingProfileRoles.clear();
+  ++profileRoleRead;
   get('directory').replaceChildren();
-  for (const id of ['home','tools','drawer','signup','profiles','recentMenu','moreDetails','auditPanel',
-    'manageProfile','glanceMenu','forgotPassword','resetPassword'])
+  for (const id of ['home','tools','drawer','profiles','recentMenu','moreDetails','auditPanel',
+    'manageProfile','glanceMenu'])
     get(id).hidden = true;
   exportButton.hidden = true;
   get('previewStatus').hidden = true;
@@ -1006,18 +1023,17 @@ async function showSession(session) {
   get('screen').textContent = 'Staff sign-in';
   entry.reset();
   if (recoveryToken || recoveryAuth) {
-    get('login').hidden = accountMenu.hidden = true;
-    get('resetPassword').hidden = false;
-    get('screen').textContent = 'Reset password';
+    accountMenu.hidden = true;
+    showAccessScreen('resetPassword', false);
     return;
   }
-  if (!session && new URLSearchParams(window.location.search).get('page') === 'forgot-password') {
-    get('login').hidden = true;
-    get('forgotPassword').hidden = false;
-    get('screen').textContent = 'Forgot password';
+  if (!session) {
+    const page = new URLSearchParams(window.location.search).get('page');
+    showAccessScreen(page === 'forgot-password' ? 'forgotPassword'
+      : waitingForApproval ? 'approvalPending' : 'login', false);
     return;
   }
-  if (!session) return;
+  waitingForApproval = false;
   get('screen').textContent = 'Checking account…';
   entry.hidden = true;
   const {data, error} = await client.rpc('tracker_session');
@@ -1046,7 +1062,9 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
       return fetch(input, init);
     }}
   });
-  get('login').onsubmit = async event => {
+  const login = get('login');
+  setupAccessPassword(login);
+  login.onsubmit = async event => {
     event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
@@ -1058,6 +1076,9 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     accountMenu.open = false;
     const {error} = await client.auth.signOut({scope: 'local'});
     say(error ? error.message : 'Signed out.');
+  };
+  get('profiles').ontoggle = () => {
+    if (get('profiles').open) loadPendingProfileRoles().catch(() => {});
   };
   setupAccounts();
   setupProfileSettings();
@@ -1075,14 +1096,7 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     get('screen').focus();
   };
   get('glanceMenu').onclick = () => navigate('glance');
-  get('brandHome').onclick = event => {
-    if (profile && viewRole) {
-      event.preventDefault();
-      closeMenus();
-      say('');
-      showView(viewRole);
-    }
-  };
+  get('brandHome').onclick = returnToDefaultScreen;
   get('home').onclick = () => {
     if (screen === 'profile' && profileReturn) {
       say('');
@@ -1202,12 +1216,16 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
 }
 
 let activeProfile;
+let pendingProfileRoles = new Set();
+let profileRoleRead = 0;
 let sortField = 'full';
 let ascending = true;
 let showUnverified = false;
 
 async function accessError(error) {
-  say(error.message);
+  waitingForApproval = error.code === 'P0001'
+    && error.message === 'Email confirmed. Waiting for admin approval.';
+  say(waitingForApproval ? '' : error.message);
   if (['P0001','42501'].includes(error.code)) {
     await showSession(null);
     await client.auth.signOut({scope: 'local'});
@@ -1234,19 +1252,22 @@ function temporaryAuth() {
   }).auth;
 }
 
-function submitAccountForm(form, submit) {
+function submitAccountForm(form, submit, ready) {
   form.onsubmit = async event => {
     event.preventDefault();
     const button = form.querySelector('button[type=submit], button:not([type])');
-    if (button.disabled) return;
+    if (button.disabled || (ready && !ready())) return;
+    const values = Object.fromEntries(new FormData(form));
     button.disabled = true;
+    if (ready) form.inert = true;
     say('');
     try {
-      await submit(Object.fromEntries(new FormData(form)));
+      await submit(values);
     } catch {
       say('Could not complete the request. Try again.');
     } finally {
-      button.disabled = false;
+      if (ready) form.inert = false;
+      button.disabled = ready ? !ready() : false;
     }
   };
 }
@@ -1263,19 +1284,102 @@ function validateNewPassword(password, confirmation) {
   return true;
 }
 
-function setupPasswordRecovery() {
-  submitAccountForm(get('forgotPassword'), async ({email}) => {
-    const {error} = await client.auth.resetPasswordForEmail(email.trim(), {redirectTo: appUrl});
-    if (error && error.code !== 'user_not_found') return say(error.message);
-    get('forgotPassword').reset();
-    say('If an account exists for that email, check its inbox for a password reset link.');
+function showAccessScreen(id, focus = true) {
+  for (const card of document.querySelectorAll('main > .access-card')) card.hidden = card.id !== id;
+  const heading = get('screen');
+  heading.textContent = get(id).dataset.title;
+  if (focus) heading.focus();
+}
+
+function hasUnsavedAccountEntries(form) {
+  return [...form.querySelectorAll('input:not(:disabled)')].some(input =>
+    input.type === 'checkbox' ? input.checked !== input.defaultChecked : input.value !== input.defaultValue);
+}
+
+function confirmAccessNavigation(signedIn, resetLink) {
+  const dialog = get('discardAccessChanges');
+  get('discardAccessMessage').textContent = resetLink
+    ? 'Leaving this page will discard your password reset link and any entries on this page.'
+    : 'You have unsaved changes. If you leave this page, your changes will be lost.';
+  get('discardAccessConfirm').textContent = signedIn ? 'Discard and go home' : 'Discard and go to sign-in';
+  dialog.returnValue = 'stay';
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'leave'), {once: true});
+    dialog.showModal();
   });
-  submitAccountForm(get('resetPassword'), async ({password, confirmation}) => {
+}
+
+async function returnToDefaultScreen(event) {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  const signedIn = Boolean(profile && viewRole);
+  const accountForms = document.querySelectorAll('form.access-card:not([hidden]), #profileSettings:not([hidden]) form:not([hidden])');
+  const resetLink = !get('resetPassword').hidden && Boolean(recoveryToken || recoveryAuth);
+  const dirty = [...accountForms].some(hasUnsavedAccountEntries);
+  if (!signedIn && !resetLink && !dirty) return;
+
+  event.preventDefault();
+  if (get('discardAccessChanges').open || [...accountForms].some(form => form.inert)) return;
+  const leavingProfile = profile;
+  const leavingScreen = screen;
+  if ((resetLink || dirty) && !await confirmAccessNavigation(signedIn, resetLink)) return;
+  if (profile !== leavingProfile || screen !== leavingScreen) return;
+
+  if (signedIn) {
+    closeMenus();
+    say('');
+    await showView(viewRole);
+    get('screen').focus();
+  } else {
+    window.location.assign(appUrl);
+  }
+}
+
+function setupAccessPassword(form, updateSubmit) {
+  const toggle = form.querySelector('[data-password-toggle]');
+  toggle.onclick = () => {
+    setPasswordVisibility(toggle, get(toggle.dataset.passwordToggle).type === 'password');
+    updateSubmit?.();
+  };
+  form.onreset = () => {
+    setPasswordVisibility(toggle, false);
+    if (updateSubmit) queueMicrotask(updateSubmit);
+  };
+}
+
+function accessPasswordReady(form) {
+  const {password, confirmation} = form.elements;
+  return !form.hidden && form.checkValidity() && Array.from(password.value).length >= 6
+    && (confirmation.disabled || confirmation.value === password.value);
+}
+
+function setupPasswordRecovery() {
+  const forgot = get('forgotPassword');
+  const reset = get('resetPassword');
+  const ready = () => accessPasswordReady(reset);
+  reset.oninput = () => { reset.querySelector('[type=submit]').disabled = reset.inert || !ready(); };
+  setupAccessPassword(reset, reset.oninput);
+
+  submitAccountForm(forgot, async ({email}) => {
+    const {error} = await client.auth.resetPasswordForEmail(email.trim(), {redirectTo: appUrl});
+    if (forgot.hidden) return;
+    if (error && error.code !== 'user_not_found') return say(error.message);
+    forgot.reset();
+    showAccessScreen('resetRequested');
+  }, () => !forgot.hidden && forgot.checkValidity());
+
+  submitAccountForm(reset, async ({password, confirmation}) => {
     if ((!recoveryToken && !recoveryAuth) || !validateNewPassword(password, confirmation)) return;
     if (!recoveryAuth) {
       const auth = temporaryAuth();
       const {data, error} = await auth.verifyOtp({token_hash: recoveryToken, type: 'recovery'});
-      if (error || !data.session) return say('This reset link is invalid or expired. Request a new link.');
+      if (error && ![400, 403, 422].includes(error.status)) return say(error.message);
+      if (error || !data?.session) {
+        recoveryToken = null;
+        reset.reset();
+        window.history.replaceState(null, '', appUrl);
+        showAccessScreen('resetInvalid');
+        return;
+      }
       recoveryAuth = auth;
     }
     const {error} = await recoveryAuth.updateUser({password});
@@ -1283,41 +1387,38 @@ function setupPasswordRecovery() {
     await recoveryAuth.signOut({scope: 'local'});
     recoveryAuth = null;
     recoveryToken = null;
-    get('resetPassword').reset();
+    reset.reset();
     window.history.replaceState(null, '', appUrl);
-    const {data} = await client.auth.getSession();
-    await showSession(data.session);
-    say('Password reset.');
-  });
+    showAccessScreen('resetComplete');
+  }, ready);
 }
 
-function setPasswordVisibility(visible) {
-  const fields = get('profilePassword').elements;
-  fields.password.type = visible ? 'text' : 'password';
-  if (visible) fields.confirmation.value = '';
-  fields.confirmation.disabled = visible;
-  fields.confirmation.required = !visible;
-  const toggle = get('revealPassword');
+
+function setPasswordVisibility(toggle, visible) {
+  const input = get(toggle.dataset.passwordToggle);
+  input.type = visible ? 'text' : 'password';
   toggle.setAttribute('aria-pressed', String(visible));
-  toggle.setAttribute('aria-label', visible ? 'Hide new password' : 'Show new password');
+  const action = visible ? 'Hide' : 'Show';
+  toggle.setAttribute('aria-label', toggle.getAttribute('aria-label').replace(/^\w+/, action));
+  const confirmation = input.name === 'password' && input.form.elements.namedItem('confirmation');
+  if (confirmation) {
+    confirmation.disabled = visible;
+    confirmation.closest('[data-password-confirmation]').hidden = visible;
+    if (visible) confirmation.value = '';
+  }
 }
 
 function setProfileFieldEditing(form, editing) {
-  const input = form.querySelector('.profile-entry input');
-  const button = form.querySelector('[data-edit]');
-  input.readOnly = !editing;
-  button.type = editing ? 'submit' : 'button';
-  button.textContent = editing ? 'Submit' : 'Change';
-  button.setAttribute('aria-label', button.textContent + ' ' + form.querySelector('label').textContent.toLowerCase());
-  const extra = form.querySelector('[data-extra]');
-  if (extra) {
-    extra.hidden = !editing;
-    for (const field of extra.querySelectorAll('input')) field.disabled = !editing;
-  }
-  if (form.id === 'profilePassword') {
-    setPasswordVisibility(false);
-    form.elements.confirmation.disabled = !editing;
-    get('revealPassword').hidden = get('profilePasswordRule').hidden = !editing;
+  const toggle = document.querySelector(`[aria-controls="${form.id}"]`);
+  form.hidden = !editing;
+  toggle.textContent = editing ? 'Cancel' : 'Change';
+  toggle.setAttribute('aria-expanded', String(editing));
+  if (!editing) {
+    form.reset();
+    for (const eye of form.querySelectorAll('[data-password-toggle]')) {
+      setPasswordVisibility(eye, false);
+    }
+    form.querySelector('[type=submit]').disabled = true;
   }
 }
 
@@ -1325,17 +1426,34 @@ function closeProfileSettings() {
   const settings = get('profileSettings');
   if (settings.hidden) return;
   settings.hidden = true;
-  for (const form of settings.querySelectorAll('form')) {
+  for (const form of settings.querySelectorAll('.profile-details')) setProfileFieldEditing(form, false);
+  for (const form of settings.querySelectorAll('[data-name]')) {
     form.reset();
-    setProfileFieldEditing(form, false);
+    form.querySelector('[type=submit]').disabled = true;
   }
 }
 
+function showProfileChangeAge(id, label, changedAt) {
+  const elapsed = Math.max(0, Date.now() - Date.parse(changedAt));
+  let age = 'Never';
+  if (Number.isFinite(elapsed)) {
+    const formatter = new Intl.RelativeTimeFormat(document.documentElement.lang || 'en', {numeric: 'always'});
+    const seconds = Math.floor(elapsed / 1000);
+    const units = [['year', 31536000], ['month', 2592000], ['week', 604800],
+      ['day', 86400], ['hour', 3600], ['minute', 60]];
+    const unit = units.find(([, size]) => seconds >= size);
+    age = unit ? formatter.format(-Math.floor(seconds / unit[1]), unit[0]) : 'Just now';
+  }
+  get(id).textContent = label + ': ' + age;
+}
+
 function showProfileEmail(settings) {
+  get('profileCurrentEmail').textContent = settings.email;
   get('pendingEmail').hidden = !settings.pending_email;
   get('pendingEmail').textContent = settings.pending_email
     ? 'Awaiting confirmation at ' + settings.pending_email + '.' : '';
 }
+
 
 async function withCurrentPassword(email, password, update) {
   const person = profile;
@@ -1358,132 +1476,156 @@ function setupProfileSettings() {
   const passwordForm = get('profilePassword');
   const emailForm = get('profileEmail');
   let currentEmail;
-  for (const form of settings.querySelectorAll('form')) {
-    setProfileFieldEditing(form, false);
-    const button = form.querySelector('[data-edit]');
-    button.onclick = () => {
-      if (button.type !== 'button') return;
-      setProfileFieldEditing(form, true);
-      form.querySelector('.profile-entry input').focus();
+
+  const passwordReady = () => {
+    const {password, confirmation} = passwordForm.elements;
+    return !passwordForm.hidden && passwordForm.checkValidity() && Array.from(password.value).length >= 6
+      && (confirmation.disabled || confirmation.value === password.value);
+  };
+  const emailReady = () => !emailForm.hidden && emailForm.checkValidity()
+    && emailForm.elements.email.value.toLowerCase() !== currentEmail?.toLowerCase();
+
+  for (const [form, ready] of [[passwordForm, passwordReady], [emailForm, emailReady]]) {
+    const edit = settings.querySelector(`[aria-controls="${form.id}"]`);
+    const submit = form.querySelector('[type=submit]');
+    form.oninput = () => { submit.disabled = form.inert || !ready(); };
+    edit.onclick = () => {
+      if (form.inert) return;
+      const opening = form.hidden;
+      setProfileFieldEditing(form, opening);
+      if (opening) form.querySelector('input').focus();
       say('');
     };
+    for (const toggle of form.querySelectorAll('[data-password-toggle]')) {
+      toggle.onclick = () => {
+        setPasswordVisibility(toggle, get(toggle.dataset.passwordToggle).type === 'password');
+        form.oninput();
+      };
+    }
   }
+
   get('manageProfile').onclick = async () => {
     if (!profile) return;
     closeMenus();
     if (screen === 'profile') return;
     const person = profile;
     const role = viewRole;
-    const previous = screen;
+    const previousScreen = screen;
     const {data, error} = await client.rpc('tracker_profile');
-    if (profile !== person || viewRole !== role || screen !== previous) return;
+    if (profile !== person || viewRole !== role || screen !== previousScreen) return;
     if (error) return say(error.message);
-    profileReturn = {screen: previous, selection: activitySelection};
+    profileReturn = {screen, selection: activitySelection};
     ++generation;
     screen = 'profile';
     get('workspace').hidden = true;
     get('home').hidden = false;
-    for (const form of nameForms) form.elements[form.dataset.name].value = data[form.dataset.name] ?? '';
-    currentEmail = emailForm.elements.email.value = data.email;
+    for (const form of nameForms) {
+      const input = form.elements[form.dataset.name];
+      input.defaultValue = input.value = data[form.dataset.name] ?? '';
+      form.oninput();
+    }
+    currentEmail = data.email;
     showProfileEmail(data);
+    showProfileChangeAge('profilePasswordAge', 'Last password change', data.password_changed_at);
+    showProfileChangeAge('profileEmailAge', 'Last email change', data.email_changed_at);
     settings.hidden = false;
     say('');
     get('screen').textContent = 'Manage Profile';
     get('screen').focus();
   };
-  get('revealPassword').onclick = () => setPasswordVisibility(passwordForm.elements.password.type === 'password');
+
   for (const form of nameForms) {
     const key = form.dataset.name;
+    const input = form.elements[key];
+    const ready = () => input.value.trim() !== input.defaultValue && (!input.required || !!input.value.trim());
+    form.oninput = () => { form.querySelector('[type=submit]').disabled = form.inert || !ready(); };
     submitAccountForm(form, async values => {
-      if (screen !== 'profile' || form.elements[key].readOnly || busy) return;
+      if (screen !== 'profile' || busy) return;
       const params = {p_first_name: null, p_last_name: null, p_nickname: null};
-      params['p_' + key] = values[key].trim();
-      const person = profile;
+      const value = values[key].trim();
+      params['p_' + key] = value;
+      const personId = profile.id;
+      const profileVisit = profileReturn;
       busy = true;
       try {
         const {data, error} = await client.rpc('update_tracker_profile', params);
-        if (profile !== person) return;
-        if (error) {
-          if (screen === 'profile') say(error.message);
-          return;
-        }
-        profile = data;
-        if (screen !== 'profile') return;
-        form.elements[key].value = params['p_' + key];
-        setProfileFieldEditing(form, false);
+        if (profile?.id !== personId) return;
+        if (!error) profile = data;
+        if (screen !== 'profile' || profileReturn !== profileVisit) return;
+        if (error) return say(error.message);
+        input.defaultValue = input.value = value;
         say(form.querySelector('label').textContent + ' successfully changed.', true);
       } finally { busy = false; }
-    });
+    }, ready);
   }
+
   submitAccountForm(passwordForm, async ({current_password, password, confirmation}) => {
-    if (screen !== 'profile' || passwordForm.elements.password.readOnly || !validateNewPassword(password, confirmation)) return;
+    if (screen !== 'profile' || !validateNewPassword(password, confirmation)) return;
+    const profileVisit = profileReturn;
     const {error} = await client.auth.updateUser({password, current_password});
-    if (screen !== 'profile') return;
+    if (screen !== 'profile' || profileReturn !== profileVisit) return;
     if (error) return say(error.message);
-    passwordForm.reset();
     setProfileFieldEditing(passwordForm, false);
-    showProfileEmail({email: currentEmail});
+    settings.querySelector('[aria-controls="profilePassword"]').focus();
+    showProfileChangeAge('profilePasswordAge', 'Last password change', new Date());
     say('Password successfully changed.', true);
-  });
+  }, passwordReady);
+
   submitAccountForm(emailForm, async ({current_password, email}) => {
-    if (screen !== 'profile' || emailForm.elements.email.readOnly) return;
-    email = email.trim();
-    if (email.toLowerCase() === currentEmail.toLowerCase()) return say('Enter a different email address.');
-    const {error} = await withCurrentPassword(currentEmail, current_password,
-      auth => auth.updateUser({email}, {emailRedirectTo: appUrl}));
     if (screen !== 'profile') return;
+    const profileVisit = profileReturn;
+    const {data, error} = await withCurrentPassword(currentEmail, current_password,
+      auth => auth.updateUser({email}, {emailRedirectTo: appUrl}));
+    if (screen !== 'profile' || profileReturn !== profileVisit) return;
     if (error) return say(error.message);
-    emailForm.reset();
-    emailForm.elements.email.value = currentEmail;
     setProfileFieldEditing(emailForm, false);
-    showProfileEmail({email: currentEmail, pending_email: email});
-    say('Confirmation email sent. Confirm your new address to finish changing it.', true);
-  });
+    settings.querySelector('[aria-controls="profileEmail"]').focus();
+    const updatedEmail = data?.user?.email;
+    if (updatedEmail?.toLowerCase() === email.toLowerCase()) {
+      currentEmail = updatedEmail;
+      showProfileEmail({email: currentEmail});
+      showProfileChangeAge('profileEmailAge', 'Last email change', new Date());
+      say('Email successfully changed.', true);
+    } else {
+      showProfileEmail({email: currentEmail, pending_email: email});
+      say('Confirmation email sent. Confirm your new address to finish changing it.', true);
+    }
+  }, emailReady);
 }
+
 
 function setupAccounts() {
   const signup = get('signup');
-  function registration(open) {
-    signup.hidden = !open;
-    get('login').hidden = open;
-    get('screen').textContent = open ? 'Create an account' : 'Staff sign-in';
+  get('register').onclick = () => {
+    get('login').reset();
     say('');
-    if (!open) signup.reset();
-    (open ? signup : get('login')).querySelector('input').focus();
-  }
-  get('register').onclick = () => registration(true);
-  get('backLogin').onclick = () => registration(false);
-  const checks = [...signup.querySelectorAll('[type=checkbox]')];
-  function syncRoles() {
-    for (const box of checks.slice(1)) {
-      box.disabled = checks[0].checked;
-      if (box.disabled) box.checked = true;
-    }
-  }
-  checks[0].onchange = syncRoles;
-  signup.onreset = () => queueMicrotask(syncRoles);
-  signup.onsubmit = async event => {
-    event.preventDefault();
-    const fields = new FormData(signup);
-    const roles = checks.filter(box => box.checked).map(box => box.value);
-    const first_name = fields.get('first_name').trim();
-    const last_name = fields.get('last_name').trim();
-    if (!first_name || !last_name || !roles.length) return say('Enter both names and choose at least one role.');
-    if (!validateNewPassword(fields.get('password'))) return;
-    const button = signup.querySelector('button');
-    button.disabled = true;
-    try {
-      const {error} = await client.auth.signUp({
-        email: fields.get('email').trim(), password: fields.get('password'),
-        options: {data: {first_name, last_name, nickname: fields.get('nickname').trim(), roles},
-          emailRedirectTo: appUrl}
-      });
-      if (signup.hidden) return;
-      if (error) return say(error.message);
-      registration(false);
-      say('Check your inbox to confirm your email. An admin must approve your roles before you can sign in. If already registered, use your existing login.');
-    } finally { button.disabled = false; }
+    showAccessScreen('signup');
   };
+  get('backLogin').onclick = () => {
+    signup.reset();
+    say('');
+    showAccessScreen('login');
+  };
+
+  const selectedRoles = () => [...signup.querySelectorAll('[name=requestedRole]:checked')].map(box => box.value);
+  const ready = () => accessPasswordReady(signup) && Boolean(
+    signup.elements.first_name.value.trim() && signup.elements.last_name.value.trim() && selectedRoles().length);
+  signup.oninput = () => { signup.querySelector('[type=submit]').disabled = signup.inert || !ready(); };
+  setupAccessPassword(signup, signup.oninput);
+
+  submitAccountForm(signup, async ({first_name, last_name, nickname, email, password, confirmation}) => {
+    if (!validateNewPassword(password, confirmation)) return;
+    const {error} = await client.auth.signUp({
+      email: email.trim(), password,
+      options: {data: {first_name: first_name.trim(), last_name: last_name.trim(),
+        nickname: nickname.trim(), roles: selectedRoles()}, emailRedirectTo: appUrl}
+    });
+    if (signup.hidden) return;
+    if (error) return say(error.message);
+    signup.reset();
+    showAccessScreen('accountRequested');
+  }, ready);
+
   get('tools').onclick = () => {
     closeMenus();
     drawer(true);
@@ -1508,23 +1650,101 @@ function renderProfiles() {
   get('drawer').hidden = get('tools').hidden = viewRole !== 'operations';
   get('accountsMenu').hidden = get('auditMenu').hidden = !admin;
   picker.hidden = false;
+  renderProfileChoices();
+}
+
+function renderProfileChoices() {
+  const picker = get('profiles');
   const list = picker.querySelector('div');
+  const focusedRole = list.contains(document.activeElement) ? document.activeElement.dataset.role : null;
+  const available = profile.role === 'admin' ? ['admin','supervisor','driver','post']
+    : profile.role === 'supervisor' ? ['supervisor','driver','post'] : profile.roles;
+  const roles = ['admin','supervisor','driver','post'].filter(role =>
+    available.includes(role) || (!elevated() && (role === 'driver' || role === 'post')));
   list.replaceChildren();
-  for (const role of profile.roles) {
+  for (const role of roles) {
+    const allowed = available.includes(role);
+    const pending = !allowed && pendingProfileRoles.has(role);
     const icon = node('img');
     icon.src = 'icons/' + role + '.png';
-    icon.alt = views[role];
-    if (activeProfile === role) picker.querySelector('summary').replaceChildren(icon.cloneNode(), '›');
+    icon.alt = '';
+    if (activeProfile === role) {
+      const summaryIcon = icon.cloneNode();
+      summaryIcon.alt = views[role];
+      picker.querySelector('summary').replaceChildren(summaryIcon, '›');
+    }
     const button = node('button');
+    button.type = 'button';
+    button.dataset.role = role;
     button.append(icon, views[role]);
-    button.onclick = () => {
-      closeMenus();
-      activeProfile = role;
-      showView(['supervisor','admin'].includes(role) ? 'operations' : role);
-    };
+    if (!allowed) {
+      button.className = 'profile-unavailable';
+      button.append(node('small', pending ? 'Request pending' : 'Request access'));
+      button.disabled = pending;
+      button.onclick = () => requestProfileAccess(role);
+    } else {
+      button.onclick = () => {
+        closeMenus();
+        activeProfile = role;
+        showView(['supervisor','admin'].includes(role) ? 'operations' : role);
+      };
+    }
     list.append(button);
+    if (focusedRole === role && !button.disabled) button.focus();
   }
 }
+
+async function loadPendingProfileRoles() {
+  const personId = profile?.id;
+  const session = loadedSessionId;
+  const read = ++profileRoleRead;
+  if (!personId || elevated() || ['driver','post'].every(role => profile.roles.includes(role))) return;
+  const {data, error} = await client.rpc('tracker_role_requests');
+  if (error || read !== profileRoleRead || profile?.id !== personId || loadedSessionId !== session) return;
+  pendingProfileRoles = new Set(data.map(request => request.role));
+  if (get('profiles').open) renderProfileChoices();
+}
+
+function requestProfileAccess(role) {
+  if (!profile || elevated() || profile.roles.includes(role) || pendingProfileRoles.has(role)) return;
+  const dialog = get('requestProfileDialog');
+  if (dialog.open) return;
+  const form = get('requestProfileForm');
+  const status = get('requestProfileStatus');
+  const personId = profile.id;
+  const session = loadedSessionId;
+  get('requestProfileTitle').textContent = 'Request ' + views[role] + ' access?';
+  status.hidden = true;
+  get('cancelProfileRequest').onclick = () => dialog.close();
+  dialog.oncancel = event => { if (form.inert) event.preventDefault(); };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (form.inert || profile?.id !== personId || loadedSessionId !== session) return;
+    form.inert = true;
+    status.hidden = true;
+    try {
+      const {error} = await client.rpc('request_tracker_role', {p_role: role});
+      if (!dialog.open || profile?.id !== personId || loadedSessionId !== session) return;
+      if (error) {
+        status.textContent = error.message;
+        status.hidden = false;
+        return;
+      }
+      ++profileRoleRead;
+      pendingProfileRoles.add(role);
+      dialog.close();
+      if (get('profiles').open) renderProfileChoices();
+      say(views[role] + ' access requested.', true);
+    } catch {
+      status.textContent = 'Could not send the request. Try again.';
+      status.hidden = false;
+    } finally {
+      form.inert = false;
+    }
+  };
+  dialog.showModal();
+}
+
 
 function changeStaff(person, action, roles = null) {
   return save(() => client.rpc('manage_staff', {
@@ -1564,14 +1784,64 @@ async function deleteAccount(person) {
   }), 'Account deleted.');
 }
 
+function reviewAccount(person) {
+  if (busy || profile?.role !== 'admin' || screen !== 'accounts') return;
+  if (!person.verified) return say('This account must confirm its email before it can be approved.');
+  const dialog = get('reviewAccountDialog');
+  const form = get('reviewAccountForm');
+  const submit = form.querySelector('[type=submit]');
+  const status = get('reviewAccountStatus');
+  const checkboxes = [...form.querySelectorAll('[name=assignedRole]')];
+  const supervisor = checkboxes.find(box => box.value === 'supervisor');
+  const chosenRoles = () => checkboxes.filter(box => box.checked).map(box => box.value);
+
+  get('reviewAccountName').textContent = person.full;
+  get('reviewAccountEmail').textContent = person.email;
+  get('reviewRequestedRoles').textContent = person.roles.map(role => views[role]).join(', ');
+  for (const box of checkboxes) box.checked = person.roles.includes(box.value);
+  form.oninput = () => {
+    for (const box of checkboxes) {
+      if (box === supervisor) continue;
+      box.disabled = supervisor.checked;
+      if (supervisor.checked) box.checked = true;
+    }
+    submit.disabled = !chosenRoles().length;
+  };
+  status.hidden = true;
+  form.oninput();
+  const reviewer = profile;
+
+  get('cancelAccountReview').onclick = () => dialog.close();
+  dialog.oncancel = event => { if (form.inert) event.preventDefault(); };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const roles = chosenRoles();
+    if (busy || form.inert || profile !== reviewer || screen !== 'accounts' || !roles.length) return;
+    status.hidden = true;
+    form.inert = true;
+    try {
+      const approved = await changeStaff(person, 'approve_with_roles', roles);
+      if (!dialog.open || profile !== reviewer || screen !== 'accounts') return;
+      if (approved) {
+        dialog.close();
+      } else {
+        status.textContent = get('notice').textContent;
+        status.hidden = false;
+      }
+    } catch {
+      status.textContent = 'Could not complete the request. Try again.';
+      status.hidden = false;
+    } finally {
+      form.inert = false;
+    }
+  };
+  dialog.showModal();
+}
+
 function approvalCell(cell, person) {
   cell.className = 'approval';
   if (!person.approved) {
-    cell.append(statusIcon('pending', 'Review ' + person.full, () => {
-      const details = [person.full, 'Display name: ' + person.display, person.email,
-        'Roles: ' + person.roles.map(role => views[role]).join(', ')].join('\n');
-      if (confirm(details + '\n\nApprove this account and allow sign-in?')) changeStaff(person, 'approve');
-    }));
+    cell.append(statusIcon('pending', 'Review ' + person.full, () => reviewAccount(person)));
     return;
   }
   cell.append(statusIcon(person.blocked ? 'blocked' : 'approved', 'Change access for ' + person.full, () => {
@@ -1587,16 +1857,52 @@ function approvalCell(cell, person) {
 
 async function refreshDirectory(current) {
   const accounts = screen === 'accounts';
-  const {data, error} = await client.rpc('staff_directory', {p_accounts: accounts});
+  const [{data, error}, requests] = await Promise.all([
+    client.rpc('staff_directory', {p_accounts: accounts}),
+    accounts ? null : client.rpc('tracker_role_requests', {p_review: true})
+  ]);
   if (current !== generation) return;
   if (error) return say(error.message);
-  const snapshot = JSON.stringify(data);
+  const snapshot = JSON.stringify([data, requests?.data, requests?.error]);
   if (previousRows === snapshot) return;
   previousRows = snapshot;
-  renderDirectory(data, accounts);
+  renderDirectory(data, accounts, requests);
+}
+function renderRoleRequests(requests, error) {
+  const section = node('section', '', 'role-review');
+  section.append(node('h2', 'Role requests'));
+  if (error || !requests.length) {
+    section.append(node('p', error ? 'Could not load role requests.' : 'No pending role requests.', 'muted'));
+    return section;
+  }
+  for (const request of requests) {
+    const row = node('div', '', 'role-review-row');
+    const details = node('div');
+    details.append(node('strong', request.name), node('small', views[request.role] + ' · ' + format(request.requested_at), 'muted'));
+    const approve = node('button', 'Approve ' + views[request.role]);
+    approve.type = 'button';
+    approve.setAttribute('aria-label', 'Approve ' + views[request.role] + ' access for ' + request.name);
+    approve.onclick = async () => {
+      if (busy || screen !== 'roles' || !elevated()) return;
+      approve.disabled = true;
+      try {
+        await save(() => client.rpc('approve_tracker_role', {
+          p_user_id: request.user_id, p_role: request.role
+        }), views[request.role] + ' access approved for ' + request.name + '.');
+      } catch {
+        say('Could not approve the request. Try again.');
+      } finally {
+        approve.disabled = false;
+      }
+    };
+    row.append(details, approve);
+    section.append(row);
+  }
+  return section;
 }
 
-function renderDirectory(data, accounts) {
+
+function renderDirectory(data, accounts, requests) {
   const panel = get('directory');
   const table = node('table');
   const header = table.createTHead().insertRow();
@@ -1610,7 +1916,7 @@ function renderDirectory(data, accounts) {
     button.onclick = () => {
       ascending = sortField !== key || !ascending;
       sortField = key;
-      renderDirectory(data, accounts);
+      renderDirectory(data, accounts, requests);
     };
     th.append(button);
     header.append(th);
@@ -1670,6 +1976,7 @@ function renderDirectory(data, accounts) {
     }
   }
   panel.replaceChildren();
+  if (!accounts) panel.append(renderRoleRequests(requests?.data ?? [], requests?.error));
   if (accounts) {
     const filter = node('label');
     const box = node('input');
@@ -1677,7 +1984,7 @@ function renderDirectory(data, accounts) {
     box.checked = showUnverified;
     box.onchange = () => {
       showUnverified = box.checked;
-      renderDirectory(data, accounts);
+      renderDirectory(data, accounts, requests);
     };
     filter.append(box, ' Include accounts awaiting email confirmation');
     panel.append(filter);

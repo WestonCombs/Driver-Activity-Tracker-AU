@@ -32,96 +32,175 @@
     </nav>
   </aside>
   <p id="notice" role="status"></p>
-  <form id="login" hidden>
-    <label>Work email<input name="email" type="email" autocomplete="username" required></label>
-    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
-    <button>Sign in</button>
-    <button type="button" class="secondary" id="register">Register</button>
-    <a href="?page=forgot-password">Forgot password?</a>
+  <form class="access-card" id="login" data-title="Staff sign-in" hidden>
+    <label for="loginEmail">Email</label>
+    <input id="loginEmail" name="email" type="email" autocomplete="username" required>
+    <label for="loginPassword">Password</label>
+    <div class="password-entry">
+      <input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
+      <button class="password-eye" type="button" data-password-toggle="loginPassword" aria-label="Show password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-gap" d="m3 3 18 18" stroke="var(--profile-input-bg, white)" stroke-width="4.5"/><path class="password-eye-slash" d="m3 3 18 18"/></svg></button>
+    </div>
+    <div class="access-actions">
+      <button type="submit">Sign in</button>
+      <button type="button" class="secondary" id="register">Create an account</button>
+      <a href="?page=forgot-password">Forgot password?</a>
+    </div>
   </form>
-  <form id="signup" hidden>
-    <label>First name<input name="first_name" autocomplete="given-name" maxlength="39" required></label>
-    <label>Last name<input name="last_name" autocomplete="family-name" maxlength="39" required></label>
-    <label>Nickname (optional)<input name="nickname" autocomplete="nickname" maxlength="80" placeholder="Display name"></label>
-    <label>Work email<input name="email" type="email" autocomplete="email" required></label>
-    <label>Password<input name="password" type="password" autocomplete="new-password" minlength="6" aria-describedby="signupPasswordRule" required></label>
-    <p id="signupPasswordRule">Passwords must be at least 6 characters.</p>
-    <fieldset><legend>Requested roles</legend>
-      <label><input type="checkbox" value="supervisor"> Supervisor</label>
-      <label><input type="checkbox" value="driver"> Driver</label>
-      <label><input type="checkbox" value="post"> Officer</label>
+  <form class="access-card" id="signup" data-title="Create an account" hidden>
+    <div class="access-name-grid">
+      <div><label for="signupFirstName">First name</label><input id="signupFirstName" name="first_name" autocomplete="given-name" maxlength="39" required></div>
+      <div><label for="signupLastName">Last name</label><input id="signupLastName" name="last_name" autocomplete="family-name" maxlength="39" required></div>
+    </div>
+    <label for="signupNickname">Nickname (optional)</label>
+    <input id="signupNickname" name="nickname" autocomplete="nickname" maxlength="80" placeholder="Display name">
+    <label for="signupEmail">Email</label>
+    <input id="signupEmail" name="email" type="email" autocomplete="email" required>
+    <label for="signupPassword">New password</label>
+    <div class="password-entry">
+      <input id="signupPassword" name="password" type="password" autocomplete="new-password" minlength="6" aria-describedby="signupPasswordRule" required>
+      <button class="password-eye" type="button" data-password-toggle="signupPassword" aria-label="Show new password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-gap" d="m3 3 18 18" stroke="var(--profile-input-bg, white)" stroke-width="4.5"/><path class="password-eye-slash" d="m3 3 18 18"/></svg></button>
+    </div>
+    <div data-password-confirmation>
+      <label for="signupPasswordConfirmation">Confirm new password</label>
+      <input id="signupPasswordConfirmation" name="confirmation" type="password" autocomplete="new-password" required>
+    </div>
+    <p class="muted access-password-rule" id="signupPasswordRule">Use at least 6 characters for your new password.</p>
+    <fieldset aria-describedby="signupRoleHelp">
+      <legend>Requested roles</legend>
+      <p class="muted" id="signupRoleHelp">Which roles do you contribute to while working on site? Select all that apply.</p>
+      <div class="access-roles">
+        <label><input type="checkbox" name="requestedRole" value="driver"> Driver</label>
+        <label><input type="checkbox" name="requestedRole" value="post"> Officer</label>
+        <label><input type="checkbox" name="requestedRole" value="supervisor"> Supervisor</label>
+      </div>
     </fieldset>
-    <button>Request account</button>
-    <button type="button" id="backLogin" class="secondary">Back to sign in <span aria-hidden="true">↶</span></button>
-  </form>
-  <form id="forgotPassword" hidden>
-    <label>Email<input name="email" type="email" autocomplete="email" required></label>
-    <div class="editor-buttons">
-      <button>Send reset link</button>
-      <a href="?">Back to sign in <span aria-hidden="true">↶</span></a>
+    <div class="access-actions">
+      <button type="submit" disabled>Request account</button>
+      <button type="button" id="backLogin" class="secondary">Back to sign in</button>
     </div>
   </form>
-  <form id="resetPassword" hidden>
-    <label>New password<input name="password" type="password" autocomplete="new-password" minlength="6" aria-describedby="resetPasswordRule" required></label>
-    <label>Confirm new password<input name="confirmation" type="password" autocomplete="new-password" required></label>
-    <p id="resetPasswordRule">Passwords must be at least 6 characters.</p>
-    <div class="editor-buttons">
-      <button>Reset password</button>
-      <a href="?page=forgot-password">Request a new link</a>
+  <form class="access-card" id="forgotPassword" data-title="Forgot password" hidden>
+    <p class="muted">Enter the email address you use to sign in. We’ll send you a link to reset your password.</p>
+    <label for="forgotPasswordEmail">Email</label>
+    <input id="forgotPasswordEmail" name="email" type="email" autocomplete="email" required>
+    <div class="access-actions"><button type="submit">Send reset link</button><a class="access-secondary" href="?">Back to sign in</a></div>
+  </form>
+  <form class="access-card" id="resetPassword" data-title="Reset password" hidden>
+    <label for="recoveryPassword">New password</label>
+    <div class="password-entry">
+      <input id="recoveryPassword" name="password" type="password" autocomplete="new-password" minlength="6" aria-describedby="recoveryPasswordRule" required>
+      <button class="password-eye" type="button" data-password-toggle="recoveryPassword" aria-label="Show new password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-gap" d="m3 3 18 18" stroke="var(--profile-input-bg, white)" stroke-width="4.5"/><path class="password-eye-slash" d="m3 3 18 18"/></svg></button>
+    </div>
+    <div data-password-confirmation>
+      <label for="recoveryPasswordConfirmation">Confirm new password</label>
+      <input id="recoveryPasswordConfirmation" name="confirmation" type="password" autocomplete="new-password" required>
+    </div>
+    <p class="muted access-password-rule" id="recoveryPasswordRule">Use at least 6 characters for your new password.</p>
+    <div class="access-actions">
+      <button type="submit" disabled>Reset password</button>
+      <a class="access-secondary" href="?page=forgot-password">Request a new link</a>
     </div>
   </form>
+  <section class="access-card" id="accountRequested" data-title="Account requested" hidden>
+    <h2>Check your inbox</h2>
+    <p>Follow the link in your email to confirm your address. An admin will review your requested roles and approve your account before you can sign in.</p>
+    <div class="access-actions"><a class="access-secondary" href="?">Back to sign in</a></div>
+  </section>
+  <section class="access-card" id="approvalPending" data-title="Email confirmed" hidden>
+    <h2>Waiting for admin approval</h2>
+    <p>Your email is confirmed. You can sign in after an admin approves your account.</p>
+    <div class="access-actions"><a class="access-secondary" href="?">Back to sign in</a></div>
+  </section>
+  <section class="access-card" id="resetRequested" data-title="Password reset requested" hidden>
+    <h2>Check your inbox</h2>
+    <p>If an account exists for that address, you’ll receive a link to reset your password.</p>
+    <div class="access-actions"><a class="access-secondary" href="?">Back to sign in</a></div>
+  </section>
+  <section class="access-card" id="resetComplete" data-title="Password reset" hidden>
+    <h2>Your password has been reset</h2>
+    <p>Use your new password to sign in.</p>
+    <div class="access-actions"><a class="access-secondary" href="?">Back to sign in</a></div>
+  </section>
+  <section class="access-card" id="resetInvalid" data-title="Password reset link unavailable" hidden>
+    <p>This reset link may have expired. Request a new link to reset your password.</p>
+    <div class="access-actions"><a class="access-secondary" href="?page=forgot-password">Request a new link</a><a class="access-secondary" href="?">Back to sign in</a></div>
+  </section>
+
   <section id="profileSettings" hidden>
-    <section class="sheet">
-      <h2>Display options</h2>
+    <section class="sheet" aria-labelledby="displayOptionsHeading">
+      <h2 id="displayOptionsHeading">Display options</h2>
       <form class="profile-field" data-name="first_name">
         <label for="first_name">First name</label>
         <div class="profile-entry">
-          <input id="first_name" name="first_name" autocomplete="given-name" maxlength="39" required readonly>
-          <button type="button" class="secondary" data-edit>Change</button>
+          <input id="first_name" name="first_name" autocomplete="given-name" maxlength="39" required>
+          <button type="submit" class="secondary" disabled>Submit</button>
         </div>
       </form>
       <form class="profile-field" data-name="last_name">
         <label for="last_name">Last name</label>
         <div class="profile-entry">
-          <input id="last_name" name="last_name" autocomplete="family-name" maxlength="39" required readonly>
-          <button type="button" class="secondary" data-edit>Change</button>
+          <input id="last_name" name="last_name" autocomplete="family-name" maxlength="39" required>
+          <button type="submit" class="secondary" disabled>Submit</button>
         </div>
       </form>
       <form class="profile-field" data-name="nickname">
         <label for="nickname">Nickname</label>
         <div class="profile-entry">
-          <input id="nickname" name="nickname" autocomplete="nickname" maxlength="80" readonly>
-          <button type="button" class="secondary" data-edit>Change</button>
+          <input id="nickname" name="nickname" autocomplete="nickname" maxlength="80">
+          <button type="submit" class="secondary" disabled>Submit</button>
         </div>
       </form>
     </section>
-    <form id="profilePassword" class="sheet profile-field">
-      <label for="newPassword">Password</label>
-      <div class="profile-entry">
-        <input id="newPassword" name="password" type="password" autocomplete="new-password" minlength="6" aria-describedby="profilePasswordRule" required readonly placeholder="••••••••">
-        <button type="button" class="secondary" id="revealPassword" aria-label="Show new password" aria-pressed="false" hidden>
-          <span aria-hidden="true">👁</span>
-        </button>
-        <button type="button" class="secondary" data-edit>Change</button>
+    <section class="sheet" aria-labelledby="profilePasswordHeading">
+      <div class="profile-section-heading">
+        <div>
+          <h2 id="profilePasswordHeading">Password</h2>
+          <p class="muted profile-change-age" id="profilePasswordAge"></p>
+        </div>
+        <button type="button" class="secondary" aria-controls="profilePassword" aria-expanded="false">Change</button>
       </div>
-      <div data-extra hidden>
-        <label>Current password<input name="current_password" type="password" autocomplete="current-password" required disabled></label>
-        <label>Confirm new password<input name="confirmation" type="password" autocomplete="new-password" required disabled></label>
-      </div>
-      <p id="profilePasswordRule" hidden>Passwords must be at least 6 characters.</p>
-    </form>
-    <form id="profileEmail" class="sheet profile-field">
-      <label for="profileEmailAddress">Email</label>
-      <div class="profile-entry">
-        <input id="profileEmailAddress" name="email" type="email" autocomplete="email" required readonly>
-        <button type="button" class="secondary" data-edit>Change</button>
-      </div>
-      <div data-extra hidden>
-        <label>Current password<input name="current_password" type="password" autocomplete="current-password" required disabled></label>
+      <form id="profilePassword" class="profile-field profile-details" hidden>
+        <label for="profileCurrentPassword">Current password</label>
+        <div class="password-entry">
+          <input id="profileCurrentPassword" name="current_password" type="password" autocomplete="current-password" required>
+          <button class="password-eye" type="button" data-password-toggle="profileCurrentPassword" aria-label="Show current password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-gap" d="m3 3 18 18" stroke="var(--profile-input-bg, white)" stroke-width="4.5"/><path class="password-eye-slash" d="m3 3 18 18"/></svg></button>
+        </div>
+        <label for="newPassword">New password</label>
+        <div class="password-entry">
+          <input id="newPassword" name="password" type="password" autocomplete="new-password" required minlength="6" aria-describedby="profilePasswordRule">
+          <button class="password-eye" type="button" data-password-toggle="newPassword" aria-label="Show new password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-gap" d="m3 3 18 18" stroke="var(--profile-input-bg, white)" stroke-width="4.5"/><path class="password-eye-slash" d="m3 3 18 18"/></svg></button>
+        </div>
+        <div id="profilePasswordConfirmation" data-password-confirmation>
+          <label for="profileConfirmPassword">Confirm new password</label>
+          <input id="profileConfirmPassword" name="confirmation" type="password" autocomplete="new-password" required>
+        </div>
+        <p class="muted" id="profilePasswordRule">Use at least 6 characters for the new password.</p>
+        <div class="profile-actions"><button type="submit" disabled>Submit</button></div>
+      </form>
+    </section>
+    <section class="sheet" aria-labelledby="profileEmailHeading">
+      <div class="profile-section-heading">
+        <div>
+          <h2 id="profileEmailHeading">Email</h2>
+          <p class="profile-current-email" id="profileCurrentEmail"></p>
+          <p class="muted profile-change-age" id="profileEmailAge"></p>
+        </div>
+        <button type="button" class="secondary" aria-controls="profileEmail" aria-expanded="false">Change</button>
       </div>
       <p id="pendingEmail" hidden></p>
-    </form>
+      <form id="profileEmail" class="profile-field profile-details" hidden>
+        <label for="profileEmailAddress">New email</label>
+        <input id="profileEmailAddress" name="email" type="email" autocomplete="email" required>
+        <label for="profileEmailPassword">Enter your current password to change your email</label>
+        <div class="password-entry">
+          <input id="profileEmailPassword" name="current_password" type="password" autocomplete="current-password" required>
+          <button class="password-eye" type="button" data-password-toggle="profileEmailPassword" aria-label="Show current password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-gap" d="m3 3 18 18" stroke="var(--profile-input-bg, white)" stroke-width="4.5"/><path class="password-eye-slash" d="m3 3 18 18"/></svg></button>
+        </div>
+        <div class="profile-actions"><button type="submit" disabled>Submit</button></div>
+      </form>
+    </section>
   </section>
+
   <section id="workspace" hidden>
     <p id="previewStatus" class="muted" hidden>Preview only. Job controls are disabled.</p>
     <section id="directory" class="sheet" hidden></section>
@@ -200,6 +279,45 @@
     <button class="secondary" autofocus>Close</button>
   </form>
 </dialog>
+<dialog class="access-dialog" id="discardAccessChanges" aria-labelledby="discardAccessTitle" aria-describedby="discardAccessMessage">
+  <h2 id="discardAccessTitle">Leave this page?</h2>
+  <p id="discardAccessMessage"></p>
+  <form method="dialog" class="access-actions">
+    <button class="secondary" value="stay" autofocus>Keep editing</button>
+    <button id="discardAccessConfirm" value="leave">Discard changes</button>
+  </form>
+</dialog>
+<dialog class="access-dialog" id="requestProfileDialog" aria-labelledby="requestProfileTitle" aria-describedby="requestProfileMessage">
+  <h2 id="requestProfileTitle">Request profile access?</h2>
+  <p id="requestProfileMessage">A supervisor or admin will review your request. You can switch to this profile after it’s approved.</p>
+  <form id="requestProfileForm" class="access-actions">
+    <p id="requestProfileStatus" role="status" hidden></p>
+    <button type="button" class="secondary" id="cancelProfileRequest" autofocus>Cancel</button>
+    <button type="submit">Send request</button>
+  </form>
+</dialog>
+<dialog class="access-dialog" id="reviewAccountDialog" aria-labelledby="reviewAccountTitle">
+  <h2 id="reviewAccountTitle">Review account request</h2>
+  <p><strong id="reviewAccountName"></strong><br><span class="muted" id="reviewAccountEmail"></span></p>
+  <p>Requested roles <strong id="reviewRequestedRoles"></strong></p>
+  <form id="reviewAccountForm">
+    <fieldset aria-describedby="assignRoleHelp">
+      <legend>Assign roles</legend>
+      <p class="muted" id="assignRoleHelp">Supervisor includes Driver and Officer access. To assign those roles individually, clear Supervisor first.</p>
+      <div class="access-roles">
+        <label><input type="checkbox" name="assignedRole" value="driver"> Driver</label>
+        <label><input type="checkbox" name="assignedRole" value="post"> Officer</label>
+        <label><input type="checkbox" name="assignedRole" value="supervisor"> Supervisor</label>
+      </div>
+    </fieldset>
+    <p id="reviewAccountStatus" role="status" hidden></p>
+    <div class="access-actions">
+      <button type="button" class="secondary" id="cancelAccountReview">Cancel</button>
+      <button type="submit">Approve account</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="deleteAccountDialog" aria-labelledby="deleteAccountTitle" aria-describedby="deleteAccountEmail">
   <form method="dialog">
     <h2 id="deleteAccountTitle"></h2>

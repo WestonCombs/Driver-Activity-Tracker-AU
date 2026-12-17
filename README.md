@@ -95,6 +95,12 @@ Account deletion removes the Supabase identity and staff record and preserves jo
 
 Run **supabase/profile-and-current-jobs.sql** after **account-management.sql** and before deploying the updated frontend. This migration uses the existing Worker routes.
 
+Run **supabase/account-change-history.sql** before deploying the account settings update. History starts when the migration is applied. The email-change date updates when Auth switches the account to the new address.
+
+Run **supabase/account-role-review.sql** before deploying the updated account approval flow. Admins can adjust requested roles and approve the account in one operation.
+
+Run **supabase/role-requests.sql** and deploy the updated Worker before deploying the profile access request feature. Supervisors and admins can approve submitted Driver and Officer requests under **Manage roles**.
+
 Sign in as two drivers. Claim a request with the first driver and check that the first driver sees the running timer and can finish the job. The second driver should see it under **Current jobs** with requested and claimed times and no timer or finish action. Open a nickname and a time on the job card, then complete the job and check the Finished timestamp in history.
 
 ## Enable job communication
