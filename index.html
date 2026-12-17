@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AU Dispatch Hub</title>
+<script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
 <main>
   <header>
@@ -137,30 +138,52 @@
   </section>
 
   <section id="profileSettings" hidden>
-    <section class="sheet" aria-labelledby="displayOptionsHeading">
-      <h2 id="displayOptionsHeading">Display options</h2>
-      <form class="profile-field" data-name="first_name">
-        <label for="first_name">First name</label>
-        <div class="profile-entry">
-          <input id="first_name" name="first_name" autocomplete="given-name" maxlength="39" required>
-          <button type="submit" class="secondary" disabled>Submit</button>
-        </div>
-      </form>
-      <form class="profile-field" data-name="last_name">
-        <label for="last_name">Last name</label>
-        <div class="profile-entry">
-          <input id="last_name" name="last_name" autocomplete="family-name" maxlength="39" required>
-          <button type="submit" class="secondary" disabled>Submit</button>
-        </div>
-      </form>
-      <form class="profile-field" data-name="nickname">
-        <label for="nickname">Nickname</label>
-        <div class="profile-entry">
-          <input id="nickname" name="nickname" autocomplete="nickname" maxlength="80">
-          <button type="submit" class="secondary" disabled>Submit</button>
-        </div>
-      </form>
-    </section>
+    <div class="profile-display-layout">
+      <section class="sheet" aria-labelledby="displaySettingsHeading">
+        <h2 id="displaySettingsHeading">Display settings</h2>
+        <fieldset id="displayControls" aria-labelledby="displaySettingsHeading">
+          <div class="display-mode">
+            <div>
+              <label for="displayDark">Dark mode</label>
+              <p id="displayModeHelp" class="muted">Use a darker background throughout the app.</p>
+            </div>
+            <label class="display-switch">
+              <input id="displayDark" type="checkbox" role="switch" aria-describedby="displayModeHelp">
+              <span aria-hidden="true"></span>
+            </label>
+          </div>
+          <fieldset>
+            <legend>App color</legend>
+            <div id="displayPalette" class="display-palette"></div>
+          </fieldset>
+        </fieldset>
+        <p id="displayStatus" class="muted" role="status"></p>
+      </section>
+      <section class="sheet" aria-labelledby="displayNameHeading">
+        <h2 id="displayNameHeading">Display name</h2>
+        <form class="profile-field" data-name="first_name">
+          <label for="first_name">First name</label>
+          <div class="profile-entry">
+            <input id="first_name" name="first_name" autocomplete="given-name" maxlength="39" required>
+            <button type="submit" class="secondary" disabled>Submit</button>
+          </div>
+        </form>
+        <form class="profile-field" data-name="last_name">
+          <label for="last_name">Last name</label>
+          <div class="profile-entry">
+            <input id="last_name" name="last_name" autocomplete="family-name" maxlength="39" required>
+            <button type="submit" class="secondary" disabled>Submit</button>
+          </div>
+        </form>
+        <form class="profile-field" data-name="nickname">
+          <label for="nickname">Nickname</label>
+          <div class="profile-entry">
+            <input id="nickname" name="nickname" autocomplete="nickname" maxlength="80">
+            <button type="submit" class="secondary" disabled>Submit</button>
+          </div>
+        </form>
+      </section>
+    </div>
     <section class="sheet" aria-labelledby="profilePasswordHeading">
       <div class="profile-section-heading">
         <div>

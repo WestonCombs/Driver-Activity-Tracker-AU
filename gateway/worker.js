@@ -14,6 +14,7 @@ const methods = new Map([
   ['rpc/deny_tracker_role', ['POST']],
   ['rpc/tracker_profile', ['POST']],
   ['rpc/update_tracker_profile', ['POST']],
+  ['rpc/update_dispatch_display', ['POST']],
   ['rpc/delete_tracker_account', ['POST']],
   ['rpc/staff_role', ['POST']],
   ['rpc/operator_controls_enabled', ['POST']],
