@@ -101,6 +101,8 @@ Run **supabase/account-role-review.sql** before deploying the updated account ap
 
 Run **supabase/role-requests.sql** and deploy the updated Worker before deploying the profile access request feature. Supervisors and admins can approve submitted Driver and Officer requests under **Manage roles**.
 
+Run **supabase/role-request-denial.sql** after **role-requests.sql** and deploy the updated Worker before deploying the Deny button. Denied requests leave the shared queue and staff can submit a new request.
+
 Sign in as two drivers. Claim a request with the first driver and check that the first driver sees the running timer and can finish the job. The second driver should see it under **Current jobs** with requested and claimed times and no timer or finish action. Open a nickname and a time on the job card, then complete the job and check the Finished timestamp in history.
 
 ## Enable job communication
