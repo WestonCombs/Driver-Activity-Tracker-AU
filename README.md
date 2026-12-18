@@ -50,7 +50,7 @@ The new migration requires the gateway for app data. On an existing installation
 Render can continue hosting the frontend as a **Static Site**. Leave Root Directory and Build Command blank, and set Publish Directory to `.`. Deploy the updated frontend. All four roles use the same site URL.
 
 - Sign in as Driver in two separate browser profiles or devices with the same credentials. Start separate jobs and verify each session can finish only its own job. Sign out of one profile and verify the other stays signed in. Tabs in the same browser profile share a Supabase session.
-- Sign in as Officer and submit a request. Use Manage Profile to change the nickname. Verify the activity records show the new nickname and clicking it reveals the registered full name.
+- Sign in as Officer and submit a request. Use Settings to change the nickname. Verify the activity records show the new nickname and clicking it reveals the registered full name.
 - Sign in as Supervisor and check the landing page, More Details, Excel export, dropdown manager and Officer/Driver previews. Sign in as Admin and confirm those features plus Audit Log.
 - From an Admin session on a different public IP, block a test Driver session and verify the Driver loses app access. Lift the block, reload the Driver page, and verify access returns. Repeat with a temporary IP ban from a separate test network.
 
@@ -114,14 +114,24 @@ Open the same job as the requester and assigned driver. Send a public message an
 ## Enable Foot Patrol / Firewatch dispatch
 
 1. Apply [dispatch-hub-1.1.sql](supabase/dispatch-hub-1.1.sql) after the job communication, account role review, and role request denial migrations. Existing job routing stays in place. The migration classifies ADC2 POST and ADC3 POST as building posts, classifies the other locations as standard posts, and marks existing mobile actions as Drivers only.
-2. Apply [building-self-assignment.sql](supabase/building-self-assignment.sql) after the 1.1 migration. It assigns building numbers 2 and 3 to the ADC2 and ADC3 building posts, including sites that renamed them to ADC2 Building and ADC3 Building. Existing additional building posts receive available numbers. Review their numbers in **Option & Field Management → Post Locations**.
+2. Apply [building-self-assignment.sql](supabase/building-self-assignment.sql) after the 1.1 migration. It assigns building numbers 2 and 3 to the ADC2 and ADC3 building posts, including sites that renamed them to ADC2 Building and ADC3 Building. Existing additional building posts receive available numbers. Review their numbers in **Dashboard Configuration → Post Locations**.
 3. Deploy the updated Worker before the frontend, including the images under `icons/`. The Worker serves the new self-assignment call with its existing settings.
 4. Grant **Foot Patrol / Firewatch** access in **Manager tools → Manage Account Permissions**, or approve the responder’s request there.
-5. Officers choose their post in the header before submitting, separately from the work location. Patrol staff choose their building when opening the Patrol profile and can change it in the header. Selections are saved for the current sign-in session, including when staff share an account. Users should choose their post when first signing in after the update.
-6. In **Option & Field Management**, review action eligibility and location classifications. A building post needs a unique number from 0 to 999. Other location types do not use a building number.
+5. Officers choose their post in the header before submitting, separately from the work location. In the role menu, select **Foot Patrol / Firewatch** and choose a building to open the patrol dashboard. To change buildings, click the current building name next to the role title. Selections are saved for the current sign-in session, including when staff share an account.
+6. In **Dashboard Configuration**, review action eligibility and location classifications. A building post needs a unique number from 0 to 999. Other location types do not use a building number.
 
 In staging, verify one standard request and one building request with separate Officer, Foot Patrol / Firewatch, Driver, and manager sessions. Confirm the building request stays in patrol dispatch when adding driver assistance. Try both claim and completion orders, verify that the optional note appears on the Driver card and in **Communicate** after claim, and confirm that canceling the dialog leaves the request unchanged. Use two responders to try claiming the same slot at once, and submit assistance from two eligible sessions to verify that the request gets one Driver slot and at most one initial note.
 
 ## Enable account display settings
 
-Apply [display-settings.sql](supabase/display-settings.sql) after the building self-assignment migration. Deploy the updated Worker before deploying the frontend, including `theme.js`. In **Manage Profile → Display settings**, choose a color and dark mode. The app saves each change to the signed-in account. Before sign-in, the app uses light mode from 7:00 AM through 7:00 PM and dark mode from 7:01 PM through 6:59 AM, using the device’s local time.
+Apply [display-settings.sql](supabase/display-settings.sql) after the building self-assignment migration. Deploy the updated Worker before deploying the frontend, including `theme.js`. In **Settings → Display settings**, choose a color and dark mode. The app saves each change to the signed-in account. Before sign-in, the app uses light mode from 7:00 AM through 7:00 PM and dark mode from 7:01 PM through 6:59 AM, using the device’s local time.
+
+## Enable custom option order
+
+Apply [option-order.sql](supabase/option-order.sql) and deploy the updated gateway Worker before deploying the frontend. In **Dashboard Configuration**, supervisors and admins can drag items or use Alt + Up and Alt + Down. Staff dropdowns follow the saved order. Driver and Foot Patrol / Firewatch filter the same action list, so moving a shared action can affect both. New options appear at the end.
+
+## Enable supervisor activities
+
+Apply [supervisor-activity.sql](supabase/supervisor-activity.sql) after the building self-assignment and custom option order migrations. Deploy the gateway Worker before the frontend. Supervisors start and finish their own activities on **At a Glance**. In **Dashboard Configuration → Supervisor**, supervisors and admins can edit and reorder the actions. The migration adds **Site walkthrough** and **Shift handoff** to get started.
+
+Apply [transport-messenger.sql](supabase/transport-messenger.sql) after supervisor activities. It adds **Transport individual to office** and the messenger. Deploy the updated gateway before the frontend. Admins can enable **Direct messages** and **File sharing** independently in the messenger. Both start disabled. File sharing currently stores attachments up to 512 KB in Supabase.
