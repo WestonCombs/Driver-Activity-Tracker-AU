@@ -8,24 +8,44 @@
 <main>
   <header>
     <div class="profile-heading">
-      <details id="profiles" hidden><summary aria-label="Switch profile"></summary><div></div></details>
+      <details id="profiles" name="header-menu" hidden><summary aria-label="Switch profile"></summary><div></div></details>
       <div class="brand">
-        <h1><a href="?" id="brandHome">AU Dispatch Hub</a></h1><p id="screen" tabindex="-1">Staff sign-in</p>
-        <details id="dispatchPostPicker" hidden>
+        <h1><a href="?" id="brandHome">AU Dispatch Hub</a></h1>
+        <div class="role-line">
+          <p id="screen" tabindex="-1">Staff sign-in</p>
+          <button type="button" id="patrolBuildingLink" aria-label="Choose patrol building" aria-controls="patrolProfilePicker" aria-expanded="false" hidden>Choose building</button>
+        </div>
+        <details id="dispatchPostPicker" name="header-menu" hidden>
           <summary id="dispatchPostSummary"></summary>
           <div id="dispatchPostChoices"></div>
         </details>
       </div>
+      <section id="patrolProfilePicker" aria-label="Patrol buildings" hidden>
+        <div class="patrol-picker-header">
+          <div class="patrol-picker-identity">
+            <img src="icons/patrol.png" alt="">
+            <div><strong>Foot Patrol / Firewatch</strong><p>Make a selection</p></div>
+          </div>
+          <button type="button" id="closePatrolProfilePicker" aria-label="Close building picker">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7"/></svg>
+          </button>
+        </div>
+        <div id="patrolProfileBuildings"></div>
+        <p id="patrolProfileStatus" role="status"></p>
+      </section>
     </div>
     <div class="header-controls">
-    <button type="button" id="home" class="secondary" hidden>Back <span aria-hidden="true">↶</span></button>
-    <button type="button" id="glanceMenu" class="secondary" hidden>At a Glance</button>
-    <details id="accountMenu" hidden>
+    <button type="button" id="home" aria-label="Home" title="Home" hidden>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M12 2.5 1.5 11H4v10h6v-6h4v6h6V11h2.5L12 2.5Z"/>
+      </svg>
+    </button>
+    <details id="accountMenu" name="header-menu" hidden>
       <summary aria-label="Account menu"><span aria-hidden="true">☰</span></summary>
       <div class="menu-panel">
         <button id="tools" hidden>Manager tools</button>
         <button type="button" id="recentMenu" class="secondary" hidden>Recent requests</button>
-        <button type="button" id="manageProfile" class="secondary" hidden>Manage Profile</button>
+        <button type="button" id="manageProfile" class="secondary" hidden>Settings</button>
         <button type="button" id="logout" class="secondary">Sign out</button>
       </div>
     </details>
@@ -37,7 +57,7 @@
       <strong>Manager tools</strong>
       <button id="accountsMenu">User management</button>
       <button id="rolesMenu">Manage Account Permissions</button>
-      <button id="manageOptions">Option &amp; Field Management</button>
+      <button id="manageOptions">Dashboard Configuration</button>
       <button id="auditMenu">Audit log</button>
     </nav>
   </aside>
@@ -237,14 +257,13 @@
   <section id="workspace" hidden>
     <p id="previewStatus" class="muted" hidden>Preview only. Job controls are disabled.</p>
     <section id="directory" class="sheet" hidden></section>
-    <section id="optionManager" hidden>
-      <small class="option-eyebrow">Manager Tools</small>
-      <h2>Option &amp; Field Management</h2>
+    <section id="optionManager" aria-labelledby="screen" hidden>
       <p id="optionPosition"></p>
       <nav id="optionTabs" aria-label="Option dashboards">
-        <button type="button" data-dashboard="post"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2q0-5 8-5t8 5v2"/></svg>Officer</button>
-        <button type="button" data-dashboard="driver"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 3-7h12l3 7v8H3Zm0 0h18M6 15h2m8 0h2M5 19v2m14-2v2"/></svg>Driver</button>
-        <button type="button" data-dashboard="patrol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0M5 13l2-4 5-2 4 5 4 1M12 7l-2 8 5 2 1 5M10 15l-2 4-5 3"/></svg>Foot Patrol / Firewatch</button>
+        <button type="button" data-dashboard="post"><img src="icons/post.png" alt="">Officer</button>
+        <button type="button" data-dashboard="driver"><img src="icons/driver.png" alt="">Driver</button>
+        <button type="button" data-dashboard="patrol"><img src="icons/patrol.png" alt="">Foot Patrol / Firewatch</button>
+        <button type="button" data-dashboard="supervisor"><img src="icons/supervisor.png" alt="">Supervisor</button>
         <button type="button" data-dashboard="location"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22S4 14.7 4 10a8 8 0 1 1 16 0c0 4.7-8 12-8 12Zm3-12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>Post Locations</button>
       </nav>
       <div class="option-grid">
@@ -256,6 +275,8 @@
           <p id="optionScope" class="muted"></p>
           <input type="search" id="optionSearch" aria-label="Search options">
           <div id="optionList"></div>
+          <p class="muted">Drag to reorder, or press Alt + Up or Down on a focused item.</p>
+          <p id="optionOrderStatus" role="status"></p>
         </section>
         <form id="optionEditor" class="option-panel">
           <h3 id="optionEditorTitle"></h3>
@@ -268,6 +289,12 @@
             <legend id="optionTypeTitle"></legend>
             <small>Choose one option.</small>
             <div id="optionTypeChoices"></div>
+          </fieldset>
+          <fieldset id="transportConfig" hidden>
+            <legend>Available assistance options</legend>
+            <label><input type="checkbox" name="transportDriver"> Driver</label>
+            <label><input type="checkbox" name="transportPatrol"> Foot Patrol / Firewatch</label>
+            <label><input type="checkbox" name="transportCoverage"> Post coverage</label>
           </fieldset>
           <label id="requiresLocationLabel"><input name="requiresLocation" type="checkbox"> Require a location for this action</label>
           <label id="buildingsLabel" hidden>Building locations (one per line)<textarea name="buildings"></textarea></label>
@@ -289,32 +316,66 @@
       <p id="officerPost" class="muted" hidden></p>
       <label id="locationLabel"><span id="locationTitle">Location</span><select name="location"></select></label>
       <label id="buildingLabel" hidden>Building Location<select name="building"></select></label>
+      <fieldset id="transportFields" hidden>
+        <legend>Assistance</legend>
+        <label><input type="checkbox" name="transportDriver"> Requires driver assistance</label>
+        <label hidden>Optional message to the Driver<textarea name="driverNote" maxlength="1000"></textarea></label>
+        <label><input type="checkbox" name="transportPatrol"> Requires Foot Patrol / Firewatch assistance</label>
+        <label hidden>Optional message to Foot Patrol / Firewatch<textarea name="patrolNote" maxlength="1000"></textarea></label>
+        <label><input type="checkbox" name="transportCoverage"> Requires a security officer to cover their post until they get back</label>
+        <div id="transportCoverageFields" hidden>
+          <label><input type="checkbox" name="transportRest"> Someone must cover their post for the rest of the shift.</label>
+          <label>Optional coverage message for Driver and Foot Patrol / Firewatch responders only<textarea name="coverNote" maxlength="1000"></textarea></label>
+        </div>
+      </fieldset>
+      <label id="transportExact" hidden>Exact building location<input name="exactBuilding" maxlength="80"></label>
       <label>Details / Notes (optional)<textarea name="notes" maxlength="500"></textarea></label>
       <div class="entry-actions">
         <button id="submitJob"></button>
       </div>
     </form>
     <div id="activityFilters" class="toolbar activity-filters" hidden>
-      <label>Shift
-        <select id="activityShift">
-          <option value="morning">6 AM–2 PM</option>
-          <option value="afternoon">2 PM–10 PM</option>
-          <option value="overnight">10 PM–6 AM (next day)</option>
-          <option value="day">Show All for the Day</option>
-        </select>
-      </label>
-      <div>
-        <label for="activityDate">Date</label>
-        <div class="activity-date">
-          <button type="button" id="previousDate" class="secondary" aria-label="Previous date with records">←</button>
-          <input type="date" id="activityDate" required>
-          <button type="button" id="nextDate" class="secondary" aria-label="Next available date">→</button>
-        </div>
-      </div>
+      <details class="activity-filter">
+        <summary>
+          <span class="activity-filter-summary">
+            <span id="activityShiftBadge" class="activity-shift-badge"><span></span></span>
+            <span id="activityShiftTitle" class="activity-filter-title">SHIFT</span>
+          </span>
+        </summary>
+        <fieldset class="activity-shifts" aria-labelledby="activityShiftTitle">
+          <span class="activity-shift" data-shift="morning">
+            <input type="radio" id="activityShiftMorning" name="activityShift" value="morning" aria-label="1st shift, 6 AM to 2 PM">
+            <label for="activityShiftMorning">1ST</label>
+          </span>
+          <span class="activity-shift" data-shift="afternoon">
+            <input type="radio" id="activityShiftAfternoon" name="activityShift" value="afternoon" aria-label="2nd shift, 2 PM to 10 PM">
+            <label for="activityShiftAfternoon">2ND</label>
+          </span>
+          <span class="activity-shift" data-shift="overnight">
+            <input type="radio" id="activityShiftOvernight" name="activityShift" value="overnight" aria-label="3rd shift, 10 PM to 6 AM the next day">
+            <label for="activityShiftOvernight">3RD</label>
+          </span>
+          <span class="activity-shift" data-shift="day">
+            <input type="radio" id="activityShiftAll" name="activityShift" value="day" aria-label="All shifts for the selected date">
+            <label for="activityShiftAll"><span>ALL</span></label>
+          </span>
+        </fieldset>
+      </details>
+      <details class="activity-filter">
+        <summary>
+          <span id="activityDateValue"></span>
+          <span id="activityDateTitle" class="activity-filter-title">DATE</span>
+        </summary>
+        <fieldset class="activity-date" aria-labelledby="activityDateTitle">
+          <button type="button" id="previousDate" class="secondary" aria-label="Previous date with records">‹</button>
+          <input type="date" id="activityDate" aria-label="Activity date" required>
+          <button type="button" id="nextDate" class="secondary" aria-label="Next available date">›</button>
+        </fieldset>
+      </details>
     </div>
     <button type="button" id="exportExcel" class="secondary" hidden>Export to Excel</button>
     <div id="records"></div>
-    <button type="button" id="moreDetails" hidden>View More Details for Current Selection</button>
+    <button type="button" id="moreDetails" hidden>View More Details</button>
     <section id="auditPanel" hidden>
       <form id="blockEditor" hidden>
         <h3 id="blockTitle"></h3>
@@ -331,6 +392,36 @@
     <section id="otherJobs" hidden></section>
   </section>
 </main>
+<button id="messengerLaunch" type="button" aria-label="Open messages" hidden>
+  <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+    <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z M7 9h10M7 13h7"/>
+  </svg>
+</button>
+<section id="messenger" aria-label="Messages" hidden>
+  <div id="messengerBar">
+    <button id="messengerBack" type="button" aria-label="Back">←</button>
+    <strong id="messengerTitle">Messages</strong>
+    <button id="messengerNew" type="button" aria-label="New direct message">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H4v16h16v-8M9 15l1-4L19 2l3 3-9 9Z"/></svg>
+    </button>
+    <button id="messengerMinimize" type="button" aria-label="Minimize messages">⌄</button>
+  </div>
+  <div id="messengerFilters"><strong>Show:</strong> <label><input id="messengerJobs" type="checkbox" checked> Jobs</label></div>
+  <fieldset id="messengerSettings" hidden>
+    <legend>Messaging settings</legend>
+    <label><input id="messengerDirectEnabled" type="checkbox"> Direct messages</label>
+    <label><input id="messengerFilesEnabled" type="checkbox"> File sharing</label>
+  </fieldset>
+  <label id="messengerSearchLabel" hidden>Find staff<input id="messengerSearch" type="search" placeholder="First name, last name or nickname"></label>
+  <div id="messengerContent"></div>
+  <p id="messengerStatus" role="status"></p>
+  <form id="messengerCompose" hidden>
+    <button id="messengerPlus" type="button" aria-label="Attach a file" hidden>＋</button>
+    <input id="messengerFile" type="file" hidden>
+    <input id="messengerText" aria-label="Message" placeholder="Message" maxlength="1200">
+    <button>Send</button>
+  </form>
+</section>
 <dialog id="informationDialog" aria-labelledby="informationTitle" aria-describedby="informationValue">
   <form method="dialog">
     <h2 id="informationTitle"></h2>
@@ -402,17 +493,6 @@
     <div class="entry-actions"><button type="button" class="secondary" id="dialogCancel" autofocus>Close</button><button id="dialogSubmit"></button></div>
   </form>
 </dialog>
-<dialog id="patrolPostDialog" class="access-dialog" aria-labelledby="patrolPostTitle">
-  <form id="patrolPostForm">
-    <h2 id="patrolPostTitle">Choose your patrol building</h2>
-    <label>Building<select id="patrolPostSelect" required></select></label>
-    <p id="patrolPostError" role="alert"></p>
-    <div class="editor-buttons">
-      <button type="button" id="cancelPatrolPost" class="secondary">Not now</button>
-      <button id="savePatrolPost">Assign myself</button>
-    </div>
-  </form>
-</dialog>
 <dialog id="assistanceDialog" aria-labelledby="assistanceTitle">
   <form id="assistanceForm">
     <h2 id="assistanceTitle">Request Driver Assistance</h2>
@@ -437,6 +517,7 @@
     <button type="button" class="secondary" id="closeCommunication" autofocus>Close</button>
   </div>
   <div id="messageList" role="log" aria-label="Job conversation" tabindex="0"></div>
+  <div id="transportConversationNotes"></div>
   <form id="messageForm" hidden>
     <label>Message<textarea name="message" maxlength="1000" rows="2" required></textarea></label>
     <div class="editor-buttons">
