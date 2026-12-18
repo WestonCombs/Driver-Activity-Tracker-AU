@@ -78,6 +78,48 @@ button:disabled { opacity: .6; cursor: default; }
 .item p { margin: 8px 0; overflow-wrap: anywhere; }
 .entry-actions { display: flex; align-items: center; gap: 12px; }
 .entry-actions button { flex: none; }
+#officerLocationDialog .entry-actions { flex-wrap: wrap; }
+#openShiftRoster {
+  margin-top: 9px;
+  min-height: 36px;
+  padding: 5px 12px;
+  font-size: .9rem;
+}
+#reportForDuty { margin: 0 0 14px; }
+#reportDutyDialog .entry-actions { margin-top: 18px; flex-wrap: wrap; }
+#shiftRoster { margin: 20px 0; }
+#rosterShift { margin: 0 0 16px; font-weight: 600; }
+#rosterStatus:empty { display: none; }
+#rosterGroups {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.roster-group {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent);
+  border-radius: 12px;
+  padding: 17px;
+}
+.roster-group h2 {
+  margin: 0 0 14px;
+  font: 700 1.35rem/1.18 Georgia, Cambria, serif;
+  letter-spacing: -.02em;
+}
+.roster-group p { margin: 0; }
+.roster-group ul { list-style: none; padding: 0; margin: 0; }
+.roster-group li { padding: 10px 0; overflow-wrap: anywhere; }
+.roster-group li + li { border-top: 1px solid var(--line); }
+.roster-group li:first-child { padding-top: 0; }
+.roster-group li:last-child { padding-bottom: 0; }
+.roster-post { display: block; margin-top: 3px; color: var(--muted); font-size: .875rem; }
+.roster-overtime { color: var(--ink); background: var(--warning-tint); border-radius: 4px; padding: 0 3px; font-size: .82rem; font-weight: 600; }
+@media (max-width: 750px) {
+  #rosterGroups { grid-template-columns: 1fr; }
+}
 .driver-item { display: grid; gap: 12px; max-width: 480px; border-left-width: 4px; }
 .driver-item-pending { border-left-color: #ad7500; }
 .driver-item-in-progress { border-color: var(--line); border-left-color: #1958a6; }
@@ -458,37 +500,6 @@ main:has(> #profileSettings:not([hidden])) { max-width: 1060px; }
   #profiles[open] ~ #patrolProfilePicker { top: calc(100% + var(--profile-menu-height) + 34px); }
   .profile-heading:has(#patrolProfilePicker:not([hidden])) #profiles div { max-height: 36dvh; }
 }
-#dispatchPostPicker { position: relative; width: fit-content; margin-top: 6px; }
-#dispatchPostSummary {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 9px;
-  border: 1px solid #ffffff75;
-  border-radius: 6px;
-  font-size: .84rem;
-  cursor: pointer;
-  list-style: none;
-}
-#dispatchPostSummary::after { content: "▾"; }
-#dispatchPostSummary::-webkit-details-marker { display: none; }
-#dispatchPostChoices {
-  display: grid;
-  position: absolute;
-  z-index: 4;
-  top: calc(100% + 6px);
-  left: 0;
-  min-width: min(220px, 65vw);
-  padding: 6px;
-  background: var(--accent);
-  border: 1px solid var(--accent-line);
-  border-radius: 8px;
-  box-shadow: 0 5px 16px var(--ink)40;
-}
-#dispatchPostChoices button { text-align: left; border: 0; }
-#dispatchPostChoices button:hover, #dispatchPostChoices button[aria-pressed="true"] { background: var(--accent-hover); }
-#dispatchPostChoices p { margin: 6px; }
-
 /* Dashboard Configuration */
 main:has(#optionManager:not([hidden])) {
   max-width: 1140px;
@@ -672,8 +683,8 @@ input:not([type="checkbox"],[type="radio"]), select, textarea, dialog {
   background-color: var(--surface);
   color: var(--ink);
 }
-header button, #profiles summary, #dispatchPostSummary { border-color: currentColor; }
-#dispatchPostChoices button, #profiles button:not(.profile-unavailable), #drawer nav button,
+header button, #profiles summary { border-color: currentColor; }
+#profiles button:not(.profile-unavailable), #drawer nav button,
 #optionManager #addOption, #optionManager #saveOption { color: var(--on-accent); }
 [data-light-accent] #profiles summary img,
 [data-light-accent] #profiles button:not(.profile-unavailable) img { filter: brightness(.12); }

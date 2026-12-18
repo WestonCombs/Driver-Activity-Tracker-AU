@@ -15,10 +15,7 @@
           <p id="screen" tabindex="-1">Staff sign-in</p>
           <button type="button" id="patrolBuildingLink" aria-label="Choose patrol building" aria-controls="patrolProfilePicker" aria-expanded="false" hidden>Choose building</button>
         </div>
-        <details id="dispatchPostPicker" name="header-menu" hidden>
-          <summary id="dispatchPostSummary"></summary>
-          <div id="dispatchPostChoices"></div>
-        </details>
+        <button type="button" id="openShiftRoster" hidden>Shift Roster</button>
       </div>
       <section id="patrolProfilePicker" aria-label="Patrol buildings" hidden>
         <div class="patrol-picker-header">
@@ -308,12 +305,12 @@
         </form>
       </div>
     </section>
+    <button type="button" id="reportForDuty" class="secondary" hidden>Report for Duty</button>
     <div id="active"></div>
     <span id="entryPosition" hidden></span>
     <form id="entry" hidden>
       <h3 id="formTitle"></h3>
       <label><span id="titleLabel"></span><select name="title" required></select></label>
-      <p id="officerPost" class="muted" hidden></p>
       <label id="locationLabel"><span id="locationTitle">Location</span><select name="location"></select></label>
       <label id="buildingLabel" hidden>Building Location<select name="building"></select></label>
       <fieldset id="transportFields" hidden>
@@ -376,6 +373,11 @@
     <button type="button" id="exportExcel" class="secondary" hidden>Export to Excel</button>
     <div id="records"></div>
     <button type="button" id="moreDetails" hidden>View More Details</button>
+    <section id="shiftRoster" hidden aria-label="Current shift staff">
+      <p id="rosterShift" class="muted"></p>
+      <p id="rosterStatus" role="status"></p>
+      <div id="rosterGroups"></div>
+    </section>
     <section id="auditPanel" hidden>
       <form id="blockEditor" hidden>
         <h3 id="blockTitle"></h3>
@@ -422,6 +424,21 @@
     <button>Send</button>
   </form>
 </section>
+<dialog id="reportDutyDialog" class="access-dialog" aria-labelledby="reportDutyTitle" aria-describedby="reportDutyMessage">
+  <h2 id="reportDutyTitle">Report for Duty</h2>
+  <p id="reportDutyMessage"></p>
+  <form method="dialog" class="entry-actions">
+    <button value="confirm">Report for Duty</button>
+    <button value="cancel" class="secondary" autofocus>Cancel</button>
+  </form>
+</dialog>
+<dialog id="officerLocationDialog" class="access-dialog" aria-labelledby="officerLocationQuestion">
+  <h2 id="officerLocationQuestion"></h2>
+  <form method="dialog" class="entry-actions">
+    <button value="yes">Yes, send request</button>
+    <button value="no" class="secondary" autofocus>No, change location</button>
+  </form>
+</dialog>
 <dialog id="informationDialog" aria-labelledby="informationTitle" aria-describedby="informationValue">
   <form method="dialog">
     <h2 id="informationTitle"></h2>

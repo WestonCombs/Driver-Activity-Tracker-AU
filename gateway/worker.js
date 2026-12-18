@@ -6,6 +6,8 @@ const methods = new Map([
   ['tracker_blocks', ['GET']],
   ['rpc/tracker_session', ['POST']],
   ['rpc/account_status', ['POST']],
+  ['rpc/record_shift_presence', ['POST']],
+  ['rpc/current_shift_roster', ['POST']],
   ['rpc/staff_directory', ['POST']],
   ['rpc/manage_staff', ['POST']],
   ['rpc/select_dispatch_post', ['POST']],

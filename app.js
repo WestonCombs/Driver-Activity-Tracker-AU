@@ -4,7 +4,7 @@ import { setupMessenger } from './messenger.js';
 
 const views = { post: 'Officer', driver: 'Driver', patrol: 'Foot Patrol / Firewatch', supervisor: 'Supervisor', admin: 'Admin' };
 const screens = { post: 'Service Requests', driver: 'Driver Activity', patrol: 'Foot Patrol / Firewatch Activity', glance: 'At a Glance',
-  details: 'More Details', accounts: 'User management', roles: 'Manage Account Permissions', options: 'Dashboard Configuration', audit: 'Audit Log', recent: 'Recent requests' };
+  details: 'More Details', roster: 'Shift Roster', accounts: 'User management', roles: 'Manage Account Permissions', options: 'Dashboard Configuration', audit: 'Audit Log', recent: 'Recent requests' };
 const statuses = { Pending: 'pending', 'In progress': 'in-progress', Complete: 'complete' };
 const activityColumns = ['ID', 'Type', 'Requested by', 'Location', 'Service / Action',
   'Assigned to', 'Status', 'Requested / Started', 'Claimed', 'Completed', 'Duration', 'Notes'];
@@ -14,6 +14,10 @@ const entry = get('entry');
 const { title, location, building, notes } = Object.fromEntries(
   ['title','location','building','notes'].map(name => [name, entry.elements.namedItem(name)])
 );
+const officerLocationDialog = get('officerLocationDialog');
+const reportDutyDialog = get('reportDutyDialog');
+let officerLocation;
+let restoreOfficerLocationOnLoad = false;
 const say = (message, success = false) => {
   const notice = get('notice');
   notice.textContent = success ? '✓ ' + message : message;
@@ -165,7 +169,64 @@ function syncEntryOptions() {
   const choices = viewRole === 'post' ? choicesFor('service') : entryActions();
   options(title, choices.map(option => option.label));
   options(location, choicesFor('location').map(option => option.label));
-  syncLocation();
+  if (viewRole === 'post' && restoreOfficerLocationOnLoad && catalogState === 'shared') {
+    restoreOfficerLocationOnLoad = false;
+    location.value = choicesFor('location').find(post => post.id === officerLocation?.postId)?.label ?? '';
+    syncLocation();
+    if ([...building.options].some(option => option.value === officerLocation?.building)) {
+      building.value = officerLocation.building;
+    }
+  } else syncLocation();
+}
+
+function officerLocationStorageKey() {
+  return 'dispatch-officer-location:' + profile.id;
+}
+
+function saveOfficerLocation(selection) {
+  officerLocation = selection;
+  try {
+    if (selection) localStorage.setItem(officerLocationStorageKey(), JSON.stringify(selection));
+    else localStorage.removeItem(officerLocationStorageKey());
+  } catch {
+    // Keep the selection in memory when browser storage is unavailable.
+  }
+}
+
+function rememberOfficerLocation(now = new Date()) {
+  if (viewRole !== 'post' || !location.value || (building.required && !building.value)) return;
+  const postId = choicesFor('location').find(post => post.label === location.value)?.id;
+  if (postId == null || (officerLocation?.postId === postId && officerLocation.building === building.value)) return;
+  saveOfficerLocation({postId, building: building.value, confirmedAt: now.getTime()});
+}
+
+async function confirmOfficerLocation(person) {
+  const now = new Date();
+  rememberOfficerLocation(now);
+  const {date, shift} = currentSelection(now);
+  if (!officerLocation) return false;
+  if (officerLocation.confirmedAt >= dateAt(date, shifts[shift][0]).getTime()) return true;
+  const workLocation = location.value;
+  const buildingLocation = building.value;
+  get('officerLocationQuestion').textContent = buildingLocation
+    ? `Are you still working in ${workLocation} at ${buildingLocation}?`
+    : `Are you still working at ${workLocation}?`;
+  officerLocationDialog.returnValue = '';
+  const choice = await new Promise(resolve => {
+    officerLocationDialog.addEventListener('close', () => resolve(officerLocationDialog.returnValue), {once: true});
+    officerLocationDialog.showModal();
+  });
+  if (profile !== person || screen !== 'post' || location.value !== workLocation || building.value !== buildingLocation) return false;
+  if (choice === 'no') {
+    saveOfficerLocation(null);
+    location.value = '';
+    syncLocation();
+    say('Choose your current work location before sending.');
+    location.focus();
+  }
+  if (choice !== 'yes' || !entry.reportValidity() || !canWork() || get('submitJob').disabled) return false;
+  saveOfficerLocation({...officerLocation, confirmedAt: Date.now()});
+  return true;
 }
 
 const optionDashboards = {
@@ -385,14 +446,12 @@ function showOptionDashboard(dashboard) {
   editOption(dashboardOptions()[0]);
 }
 
-const dispatchPostPicker = get('dispatchPostPicker');
 const patrolProfilePicker = get('patrolProfilePicker');
 const patrolBuildingLink = get('patrolBuildingLink');
 const patrolProfileBuildings = get('patrolProfileBuildings');
 const patrolProfileStatus = get('patrolProfileStatus');
 let patrolPickerVisit;
 let patrolPreviewPostId;
-let dispatchPostKey = '';
 
 function loadJobOptions() {
   return client.from('job_options').select('id,category,label,requires_location,buildings,classification,eligibility,isBuildingPost,building_number,transport,transport_options')
@@ -402,13 +461,12 @@ function loadJobOptions() {
 const patrolBuildings = locations => locations.filter(post => post.category === 'location' &&
   post.isBuildingPost && post.building_number != null);
 
-async function chooseDispatchPost(role, postId, onAssigned = refresh) {
+async function choosePatrolPost(postId, onAssigned) {
   if (busy) return 'Another change is being saved. Try again.';
   busy = true;
   try {
-    const {error} = await client.rpc('select_dispatch_post', {p_role: role, p_post_id: postId});
+    const {error} = await client.rpc('select_dispatch_post', {p_role: 'patrol', p_post_id: postId});
     if (error) return error.message;
-    dispatchPostPicker.open = false;
     await onAssigned();
   } catch {
     return 'Could not save your assignment. Try again.';
@@ -417,39 +475,13 @@ async function chooseDispatchPost(role, postId, onAssigned = refresh) {
   }
 }
 
-function renderDispatchPost(access) {
-  if (viewRole === 'patrol') {
-    const id = elevated() && !operatorMultiUserControls ? patrolPreviewPostId : access.patrol_post_id;
-    const building = patrolBuildings(catalog).find(post => post.id === id);
-    patrolBuildingLink.textContent = building ? '(' + building.label + ')' : 'Choose building';
-    patrolBuildingLink.setAttribute('aria-label', building ? 'Change patrol building from ' + building.label : 'Choose patrol building');
-    return;
-  }
-  if (viewRole !== 'post') return;
-  const posts = choicesFor('location');
-  const selectedId = access.officer_post_id;
-  const selected = posts.find(post => post.id === selectedId);
-  const summary = get('dispatchPostSummary');
-  dispatchPostPicker.hidden = false;
-  const key = JSON.stringify([selectedId, posts, canWork()]);
-  if (key === dispatchPostKey) return;
-  dispatchPostKey = key;
-  summary.textContent = selected?.label || 'Choose officer post';
-  summary.title = selected?.label || '';
-  const list = get('dispatchPostChoices');
-  list.replaceChildren();
-  if (!posts.length) list.append(node('p', 'No posts available.'));
-  for (const post of posts) {
-    const button = node('button', post.label);
-    button.type = 'button';
-    button.disabled = !canWork();
-    button.setAttribute('aria-pressed', String(post.id === selectedId));
-    button.onclick = async () => {
-      const error = await chooseDispatchPost('post', post.id);
-      if (error) say(error);
-    };
-    list.append(button);
-  }
+function renderPatrolPost(access) {
+  if (viewRole !== 'patrol') return;
+  const id = elevated() && !operatorMultiUserControls ? patrolPreviewPostId : access.patrol_post_id;
+  const building = patrolBuildings(catalog).find(post => post.id === id);
+  patrolBuildingLink.textContent = building ? '(' + building.label + ')' : 'Choose building';
+  patrolBuildingLink.dataset.buildingNumber = building?.building_number ?? '';
+  patrolBuildingLink.setAttribute('aria-label', building ? 'Change patrol building from ' + building.label : 'Choose patrol building');
 }
 
 function setPatrolPickerOpen(open) {
@@ -504,7 +536,7 @@ async function selectPatrolBuilding(postId, preview, visit, button) {
   }
   patrolProfileBuildings.inert = true;
   patrolProfileStatus.textContent = 'Saving building…';
-  const error = await chooseDispatchPost('patrol', postId, enterPatrol);
+  const error = await choosePatrolPost(postId, enterPatrol);
   patrolProfileBuildings.inert = false;
   if (error && patrolPickerVisit === visit) {
     patrolProfileStatus.textContent = error;
@@ -514,9 +546,7 @@ async function selectPatrolBuilding(postId, preview, visit, button) {
 
 async function showView(role, nextScreen = role === 'operations' ? 'glance' : role, selection = currentSelection()) {
   closeProfileSettings();
-  dispatchPostPicker.hidden = role !== 'post';
   patrolBuildingLink.hidden = role !== 'patrol';
-  dispatchPostPicker.open = false;
   const keepEntry = role === viewRole && (nextScreen === 'recent' || screen === 'recent');
   viewRole = role;
   screen = nextScreen;
@@ -541,6 +571,9 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   get('records').replaceChildren();
   optionManager.hidden = screen !== 'options';
   get('moreDetails').hidden = screen !== 'glance';
+  get('openShiftRoster').hidden = !operator || screen !== 'glance';
+  get('shiftRoster').hidden = screen !== 'roster';
+  get('reportForDuty').hidden = true;
   get('activityFilters').hidden = screen !== 'glance' && screen !== 'details';
   for (const filter of get('activityFilters').querySelectorAll('details[open]')) filter.open = false;
   if (!get('activityFilters').hidden) {
@@ -550,19 +583,107 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   exportButton.hidden = screen !== 'details';
   (mobile(role) ? get('records') : get('entryPosition')).after(entry);
   entry.hidden = screen !== 'post';
-  if (!keepEntry) entry.reset();
+  if (!keepEntry) {
+    entry.reset();
+    restoreOfficerLocationOnLoad = role === 'post';
+  }
   const post = role === 'post';
   get('formTitle').textContent = post ? 'New service request' : 'Start my own activity';
   get('titleLabel').textContent = post ? 'Service needed' : 'Action';
   get('locationTitle').textContent = post ? 'Work location' : 'Location';
-  get('officerPost').hidden = !post;
-  get('officerPost').textContent = '';
   get('submitJob').textContent = post ? 'Send request' : 'Start activity';
   get('submitJob').disabled = true;
   get('previewStatus').hidden = !preview || operatorMultiUserControls;
   if (role !== 'operations' || supervisorHome()) syncEntryOptions();
   else if (screen === 'options') showOptionDashboard('post');
+  const person = profile;
   await refresh();
+  if (profile === person && viewRole === role && screen === nextScreen && !operator && canWork()) {
+    const post = officerWorkLocation();
+    await client.rpc('record_shift_presence', {
+      p_role: role, p_kind: 'visit', p_post: post?.id ?? null, p_building: post ? building.value : ''
+    });
+  }
+}
+
+function officerWorkLocation() {
+  return viewRole === 'post' ? choicesFor('location').find(post => post.label === location.value) : undefined;
+}
+
+async function reportForDuty() {
+  if (!canWork() || busy || reportDutyDialog.open) return;
+  const person = profile;
+  const role = viewRole;
+  const post = officerWorkLocation();
+  const buildingLocation = role === 'post' ? building.value : '';
+  const patrolNumber = patrolBuildingLink.dataset.buildingNumber;
+  if (role === 'post' && (!post || (building.required && !buildingLocation))) {
+    say('Choose your work location and any required building location first.');
+    (post ? building : location).focus();
+    return;
+  }
+  const assignment = role === 'post' ? `an Officer at ${post.label}`
+    : role === 'patrol' ? `Foot Patrol / Firewatch in Building ${patrolNumber}`
+    : 'a Driver';
+  get('reportDutyMessage').textContent =
+    'This does not create a job. It tells your supervisor you are on shift and ready to work as ' + assignment + '.';
+  reportDutyDialog.returnValue = '';
+  const choice = await new Promise(resolve => {
+    reportDutyDialog.addEventListener('close', () => resolve(reportDutyDialog.returnValue), {once: true});
+    reportDutyDialog.showModal();
+  });
+  if (choice !== 'confirm' || person !== profile || role !== viewRole || !canWork() ||
+    get('reportForDuty').hidden || (role === 'patrol' && patrolNumber !== patrolBuildingLink.dataset.buildingNumber)) return;
+  await mutate('record_shift_presence', {
+    p_role: role, p_kind: 'duty', p_post: post?.id ?? null, p_building: buildingLocation
+  }, 'You are listed as on duty for this shift.');
+}
+
+async function refreshShiftRoster(current) {
+  const {date, shift} = currentSelection();
+  const [startHour, endHour] = shifts[shift];
+  const start = dateAt(date, startHour);
+  const end = dateAt(date, endHour);
+  const prior = currentSelection(new Date(start.getTime() - 1));
+  const status = get('rosterStatus');
+  const groups = get('rosterGroups');
+  const timeLabel = new Intl.DateTimeFormat(undefined, {hour: 'numeric', minute: '2-digit'});
+  const shiftLabel = get('rosterShift');
+  if (shiftLabel.dataset.start !== start.toISOString()) {
+    shiftLabel.dataset.start = start.toISOString();
+    shiftLabel.textContent = activityDateFormat.format(start) + ' · ' + timeLabel.format(start) + '–' + timeLabel.format(end);
+    groups.replaceChildren();
+    status.textContent = 'Loading shift roster…';
+  }
+  const {data, error} = await client.rpc('current_shift_roster', {
+    p_start: start.toISOString(), p_previous: dateAt(prior.date, shifts[prior.shift][0]).toISOString(),
+    p_end: end.toISOString()
+  });
+  if (generation !== current || screen !== 'roster') return;
+  if (error) {
+    groups.replaceChildren();
+    status.textContent = 'Could not load the shift roster. Retrying…';
+    return;
+  }
+  status.textContent = '';
+  groups.replaceChildren();
+  for (const [role, label] of [['driver', 'Drivers'], ['patrol', 'Foot Patrol / Firewatch'], ['post', 'Officers by post']]) {
+    const section = node('section', '', 'roster-group');
+    section.append(node('h2', label));
+    const staff = data.filter(person => person.role === role);
+    if (staff.length) {
+      const list = node('ul');
+      for (const person of staff) {
+        const row = node('li');
+        row.append(node('strong', person.name));
+        if (person.overtime) row.append(node('span', ' (possible overtime)', 'roster-overtime'));
+        if (person.post) row.append(node('span', person.post, 'roster-post'));
+        list.append(row);
+      }
+      section.append(list);
+    } else section.append(node('p', 'Nobody listed for this shift.', 'muted'));
+    groups.append(section);
+  }
 }
 
 function badge(job, label = job.status) {
@@ -630,7 +751,7 @@ function details(job) {
 }
 
 function updateJobTimers() {
-  for (const clock of get('active').querySelectorAll('[data-started-at]')) {
+  for (const clock of get('workspace').querySelectorAll('.job-clock[data-started-at]')) {
     const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(clock.dataset.startedAt)) / 1000));
     const hours = Math.floor(seconds / 3600);
     const minutes = String(Math.floor(seconds / 60) % 60).padStart(2, '0');
@@ -936,9 +1057,9 @@ function driverItem(job, action, handler, disabled, current = false) {
   const heading = node('div', '', 'driver-item-heading');
   const status = node('div', '', 'driver-item-status');
   status.append(badge({...job, status: slotStatus}));
-  if (current) {
+  if (slotStatus !== 'Complete') {
     const clock = node('span', '00:00', 'job-clock');
-    clock.dataset.startedAt = (viewRole === 'patrol' ? job.patrol_claimed_at : job.claimed_at) || job.created_at;
+    clock.dataset.startedAt = job.created_at;
     clock.setAttribute('role', 'timer');
     clock.setAttribute('aria-label', 'Elapsed job time');
     status.append(clock);
@@ -956,6 +1077,14 @@ function driverItem(job, action, handler, disabled, current = false) {
     button.disabled = disabled;
     button.onclick = handler;
     card.append(button);
+  }
+  if (current && job.kind === 'request') {
+    const drop = node('button', 'Drop Job', 'secondary driver-item-action');
+    drop.type = 'button';
+    drop.disabled = disabled;
+    drop.onclick = () => mutate('update_dispatch_slot',
+      {p_id: job.id, p_role: viewRole, p_operation: 'drop'}, 'Job returned to the queue.');
+    card.append(drop);
   }
   if (participates(job) || elevated()) card.append(communicateButton(job));
   return card;
@@ -1424,6 +1553,7 @@ async function refresh() {
   if (get('profiles').open && pendingProfileRoles.size) loadPendingProfileRoles().catch(() => {});
   if (!screen || !viewRole) return;
   if (screen === 'profile') return;
+  if (screen === 'roster') return refreshShiftRoster(current);
   if (screen === 'accounts' || screen === 'roles') return refreshDirectory(current);
   if (screen === 'audit') {
     await refreshAudit(current);
@@ -1467,11 +1597,9 @@ async function refresh() {
   }
   operatorMultiUserControls = catalogState === 'shared' && controls.data === true;
   get('previewStatus').hidden = !elevated() || viewRole === 'operations' || operatorMultiUserControls;
-  renderDispatchPost(access.data);
-  if (viewRole === 'post') {
-    const post = choicesFor('location').find(option => option.id === access.data.officer_post_id);
-    get('officerPost').textContent = post ? 'Assigned post · ' + post.label : 'Choose your officer post in the header.';
-  }
+  renderPatrolPost(access.data);
+  get('reportForDuty').hidden = screen !== viewRole || !canWork() ||
+    (viewRole === 'patrol' && access.data.patrol_post_id == null);
   if (catalogState === 'shared' && controls.error) say('Could not load preview settings.');
   if (managing) return;
   if (result.error) {
@@ -1487,7 +1615,7 @@ async function refresh() {
   const hasNext = recent && result.data.length > activityPageSize;
   const jobs = recent ? result.data.slice(0, activityPageSize) : result.data;
   updateUnreadBadges(jobs);
-  const key = JSON.stringify([page, jobs, hasNext, canWork(), access.data.officer_post_id, access.data.patrol_post_id], omitUnreadCounts);
+  const key = JSON.stringify([page, jobs, hasNext, canWork(), access.data.patrol_post_id], omitUnreadCounts);
   if (key === previousRows) return;
   previousRows = key;
   const records = get('records');
@@ -1501,30 +1629,31 @@ async function refresh() {
   const active = get('active');
   active.replaceChildren();
   const isMobile = mobile(viewRole);
-  const mine = isMobile && jobs.find(job => ownSlot(job) && !slotFinished(job));
-  get('submitJob').disabled = !canWork() || Boolean(mine) ||
-    (viewRole === 'post' && access.data.officer_post_id == null) ||
+  const mine = isMobile ? jobs.filter(job => ownSlot(job) && !slotFinished(job)) : [];
+  const ownActivity = mine.some(job => job.kind === 'activity');
+  get('submitJob').disabled = !canWork() || ownActivity ||
     (viewRole === 'patrol' && access.data.patrol_post_id == null);
-  entry.hidden = isMobile && Boolean(mine);
-  if (mine) active.append(node('h3', 'Current job'), driverItem(mine, 'Finish job', () => finishJobDialog(mine), !canWork(), true));
+  entry.hidden = ownActivity;
+  if (mine.length) active.append(node('h3', 'Your current jobs'), ...mine.map(job =>
+    driverItem(job, 'Finish job', () => finishJobDialog(job), !canWork(), true)));
   records.replaceChildren(node('h3', viewRole === 'post' ? 'Your requests' : 'Request queue'));
   const visible = isMobile ? jobs.filter(job => !slotOwner(job)) : jobs;
   const otherJobs = get('otherJobs');
-  const peers = isMobile ? jobs.filter(job => slotOwner(job) && job.id !== mine?.id) : [];
+  const peers = isMobile ? jobs.filter(job => slotOwner(job) && !mine.includes(job)) : [];
   otherJobs.hidden = !peers.length;
   otherJobs.replaceChildren();
   if (peers.length) otherJobs.append(node('h3', 'Current jobs'), ...peers.map(job => driverItem(job)));
-  updateJobTimers();
   for (const job of visible) {
     if (isMobile) {
       records.append(driverItem(job, 'Claim request', () => mutate('update_dispatch_slot',
-        {p_id: job.id, p_role: viewRole, p_operation: 'claim'}, 'Request claimed.'), !canWork() || Boolean(mine)));
+        {p_id: job.id, p_role: viewRole, p_operation: 'claim'}, 'Request claimed.'), !canWork()));
     } else {
       records.append(item(job));
     }
   }
   if (!visible.length) records.append(node('p', viewRole === 'patrol' && access.data.patrol_post_id == null
     ? 'Choose a building to see its requests.' : isMobile ? 'No requests are waiting.' : 'You have no open requests.', 'muted'));
+  updateJobTimers();
 }
 
 async function save(operation, success = 'Saved.') {
@@ -1558,9 +1687,11 @@ async function showSession(session) {
   patrolBuildingLink.textContent = 'Choose building';
   patrolBuildingLink.setAttribute('aria-label', 'Choose patrol building');
   patrolPreviewPostId = undefined;
-  dispatchPostPicker.hidden = true;
-  dispatchPostPicker.open = false;
-  dispatchPostKey = '';
+  if (officerLocationDialog.open) officerLocationDialog.close('cancel');
+  if (reportDutyDialog.open) reportDutyDialog.close('cancel');
+  get('openShiftRoster').hidden = true;
+  officerLocation = null;
+  restoreOfficerLocationOnLoad = false;
   if (get('assistanceDialog').open) get('assistanceDialog').close();
   if (communicationDialog.open) communicationDialog.close();
   if (get('informationDialog').open) get('informationDialog').close();
@@ -1623,6 +1754,11 @@ async function showSession(session) {
     return;
   }
   profile = data;
+  try {
+    officerLocation = JSON.parse(localStorage.getItem(officerLocationStorageKey()));
+  } catch {
+    // Start without a saved location when browser storage is unavailable.
+  }
   resetMessenger(profile);
   window.dispatchTheme.use(profile);
   get('manageProfile').hidden = false;
@@ -1697,6 +1833,8 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
   get('home').onclick = returnToDefaultScreen;
   get('recentMenu').onclick = () => navigateStaff('recent');
   get('moreDetails').onclick = () => navigate('details', activitySelection);
+  get('openShiftRoster').onclick = () => navigate('roster');
+  get('reportForDuty').onclick = reportForDuty;
   const activityFilters = get('activityFilters');
   activityFilters.onchange = event => {
     if (event.target.name === 'activityShift') changeActivity({...activitySelection, shift: event.target.value});
@@ -1832,14 +1970,17 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     building.value = '';
     entry.elements.exactBuilding.value = '';
     syncLocation();
+    rememberOfficerLocation();
   };
+  building.onchange = () => rememberOfficerLocation();
   for (const [,name] of transportChoices) entry.elements[name].onchange = syncTransportNotes;
   entry.onsubmit = async event => {
     event.preventDefault();
     const role = viewRole;
     const supervisor = supervisorHome();
     const person = profile;
-    if (get('submitJob').disabled) return;
+    if (get('submitJob').disabled || busy || officerLocationDialog.open) return;
+    if (role === 'post' && (!entry.reportValidity() || !await confirmOfficerLocation(person))) return;
     const submittedFrom = generation;
     const requestCards = () => [...get('records').querySelectorAll('[data-job-id]')];
     const existingIds = new Set(requestCards().map(card => card.dataset.jobId));
@@ -1862,11 +2003,14 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     }), 'Transport job posted.') : supervisor ? save(() => client.rpc('start_supervisor_activity', job), confirmation)
       : mutate('create_job', {...job, p_view: role}, confirmation));
     if (saved && profile === person && viewRole === role && generation === submittedFrom + 1) {
-      entry.reset();
-      syncEntryOptions();
       if (role === 'post') {
+        title.value = '';
+        notes.value = '';
         requestCards().reverse().find(card => !existingIds.has(card.dataset.jobId)
           && card.dataset.title === job.p_title && card.dataset.destination === destination)?.focus();
+      } else {
+        entry.reset();
+        syncEntryOptions();
       }
     }
   };
@@ -1911,7 +2055,6 @@ function drawer(open) {
 function closeMenus() {
   drawer(false);
   get('profiles').open = false;
-  dispatchPostPicker.open = false;
   accountMenu.open = false;
   document.querySelector('.choices')?.remove();
 }
@@ -2256,6 +2399,7 @@ function setupProfileSettings() {
     profileReturn = {screen, selection: activitySelection};
     ++generation;
     screen = 'profile';
+    get('openShiftRoster').hidden = true;
     patrolBuildingLink.hidden = true;
     get('workspace').hidden = true;
     get('home').hidden = false;
