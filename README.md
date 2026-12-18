@@ -117,10 +117,22 @@ Open the same job as the requester and assigned driver. Send a public message an
 2. Apply [building-self-assignment.sql](supabase/building-self-assignment.sql) after the 1.1 migration. It assigns building numbers 2 and 3 to the ADC2 and ADC3 building posts, including sites that renamed them to ADC2 Building and ADC3 Building. Existing additional building posts receive available numbers. Review their numbers in **Dashboard Configuration → Post Locations**.
 3. Deploy the updated Worker before the frontend, including the images under `icons/`. The Worker serves the new self-assignment call with its existing settings.
 4. Grant **Foot Patrol / Firewatch** access in **Manager tools → Manage Account Permissions**, or approve the responder’s request there.
-5. Officers choose their post in the header before submitting, separately from the work location. In the role menu, select **Foot Patrol / Firewatch** and choose a building to open the patrol dashboard. To change buildings, click the current building name next to the role title. Selections are saved for the current sign-in session, including when staff share an account.
+5. In the role menu, select **Foot Patrol / Firewatch** and choose a building to open the patrol dashboard. To change buildings, click the current building name next to the role title. Patrol selections are saved for the current sign-in session, including when staff share an account.
 6. In **Dashboard Configuration**, review action eligibility and location classifications. A building post needs a unique number from 0 to 999. Other location types do not use a building number.
 
 In staging, verify one standard request and one building request with separate Officer, Foot Patrol / Firewatch, Driver, and manager sessions. Confirm the building request stays in patrol dispatch when adding driver assistance. Try both claim and completion orders, verify that the optional note appears on the Driver card and in **Communicate** after claim, and confirm that canceling the dialog leaves the request unchanged. Use two responders to try claiming the same slot at once, and submit assistance from two eligible sessions to verify that the request gets one Driver slot and at most one initial note.
+
+## Enable officer work location confirmation
+
+Apply [officer-request-location.sql](supabase/officer-request-location.sql) after the building self-assignment migration and before deploying the updated frontend. The existing Worker route handles request creation. **Work location** determines whether a request is routed to Driver or Foot Patrol / Firewatch. The selected location and building post are remembered per account in the current browser. Confirmation follows the device's local shift boundaries at 6 AM, 2 PM, and 10 PM.
+
+## Enable multiple request claims and Drop Job
+
+Apply [multi-job-dispatch.sql](supabase/multi-job-dispatch.sql) after the building self-assignment migration and before deploying the updated frontend. Drivers and Foot Patrol / Firewatch can claim multiple requests and drop their own unfinished claims. A dropped claim returns to its original queue and keeps the request's creation time. Each role can still run one self-started activity at a time.
+
+## Enable Shift Roster
+
+Apply [shift-roster.sql](supabase/shift-roster.sql) after the officer work location and multiple request claim migrations. Deploy the gateway Worker before deploying the updated frontend. The roster starts collecting activity after deployment. It uses the manager's device time zone for the 6 AM, 2 PM, and 10 PM shift boundaries. Supervisors and admins open **Shift Roster** under the app title. Staff use **Report for Duty** on their dashboard.
 
 ## Enable account display settings
 

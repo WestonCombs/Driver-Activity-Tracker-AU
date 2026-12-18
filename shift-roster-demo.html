@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shift Roster demo</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.45 system-ui, sans-serif; background: #16141c; color: #fcf8ff; }
+  body { max-width: 980px; margin: 24px auto; padding: 0 16px; }
+  header, section, dialog { border-radius: 12px; padding: 18px; }
+  header { background: #105139; margin-bottom: 16px; }
+  h1, h2, h3, p { margin: 0; }
+  h2 { font-size: 1.2rem; }
+  h3 { font: 700 1.35rem/1.18 Georgia, Cambria, serif; margin-top: 18px; }
+  main { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; align-items: start; }
+  section, dialog { background: #211d2a; border: 1px solid #594e65; }
+  label { display: grid; gap: 4px; margin-top: 12px; }
+  input, select, button { font: inherit; color: inherit; border: 1px solid #8b7d97; border-radius: 6px; padding: 8px; background: #191622; }
+  button { cursor: pointer; }
+  .primary { background: #105139; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #9ce5c5; outline-offset: 2px; }
+  .muted { color: #ded3e6; }
+  .empty { margin: 5px 0 0; }
+  .overtime { color: #ffd890; }
+  ul { list-style: none; margin: 4px 0 0; padding: 0; }
+  li { display: grid; gap: 2px; padding: 8px 0; border-bottom: 1px solid #443a52; }
+  li:last-child { border-bottom: 0; }
+  dialog { width: min(410px, calc(100% - 70px)); color: inherit; }
+  dialog::backdrop { background: #0009; }
+  #feedback, #shift-label, #details { margin-top: 8px; }
+  @media (max-width: 700px) { main { grid-template-columns: 1fr; } }
+</style>
+<header>
+  <h1>AU Dispatch Hub</h1>
+  <p>At a Glance · Supervisor and Admin demo</p>
+  <nav class="actions" aria-label="Dashboard">
+    <button id="details-button" type="button" aria-controls="details" aria-expanded="false">View More Details</button>
+    <button id="roster-button" class="primary" type="button" aria-controls="roster" aria-expanded="true">Shift Roster</button>
+  </nav>
+</header>
+<main>
+  <section id="roster" aria-labelledby="roster-title">
+    <h2 id="roster-title">Shift Roster</h2>
+    <p class="muted" id="shift-label"></p>
+    <div id="groups"></div>
+  </section>
+  <section id="details" hidden aria-labelledby="details-title">
+    <h2 id="details-title">Shift activity</h2>
+    <ul id="activity"></ul>
+  </section>
+  <section aria-labelledby="clock-title">
+    <h2 id="clock-title">Demo controls</h2>
+    <label>Simulated local date and time<input id="time" type="datetime-local" required></label>
+    <label>Team member<select id="person"></select></label>
+    <label>Activity
+      <select id="event">
+        <option>Signed in</option>
+        <option>Loaded dashboard</option>
+        <option>Sent request</option>
+        <option>Claimed job</option>
+        <option>Report for Duty</option>
+      </select>
+    </label>
+    <div class="actions">
+      <button class="primary" type="button" id="record">Record activity</button>
+      <button type="button" id="reset">Reset demo</button>
+    </div>
+    <p id="feedback" class="muted" role="status"></p>
+  </section>
+</main>
+<dialog id="duty" aria-labelledby="duty-title" aria-describedby="duty-message">
+  <h2 id="duty-title">Report for Duty</h2>
+  <p id="duty-message"></p>
+  <form method="dialog" class="actions">
+    <button value="confirm" class="primary">Report for Duty</button>
+    <button value="cancel" autofocus>Cancel</button>
+  </form>
+</dialog>
+<script type="module">
+  const get = id => document.getElementById(id);
+  const clock = get('time');
+  const person = get('person');
+  const event = get('event');
+  const duty = get('duty');
+  const people = [
+    {id: 'jordan', name: 'Jordan Ellis', role: 'Driver', post: ''},
+    {id: 'avery', name: 'Avery Morgan', role: 'Foot Patrol / Firewatch', post: 'Building 2'},
+    {id: 'sam', name: 'Sam Rivera', role: 'Officer', post: 'Paulding South 1'},
+    {id: 'casey', name: 'Casey Brooks', role: 'Officer', post: 'Paulding South 1'},
+    {id: 'quinn', name: 'Quinn Patel', role: 'Officer', post: 'ADC3 Building · Main Lobby'}
+  ];
+  const day = '2026-12-18';
+  const initialTime = day + 'T06:30';
+  const example = [
+    ['sam', 'Loaded dashboard', '00:15'], ['sam', 'Sent request', '02:10'],
+    ['sam', 'Sent request', '06:15'], ['casey', 'Signed in', '05:40'],
+    ['avery', 'Loaded dashboard', '06:05'], ['jordan', 'Claimed job', '06:20']
+  ];
+  const hour = 60 * 60 * 1000;
+  const formatter = new Intl.DateTimeFormat(undefined, {hour: 'numeric', minute: '2-digit'});
+  let activity;
+  let reporting;
+
+  function element(tag, text, className) {
+    const item = document.createElement(tag);
+    item.textContent = text;
+    if (className) item.className = className;
+    return item;
+  }
+
+  function shiftStart(now) {
+    const start = new Date(now);
+    const hours = start.getHours();
+    if (hours < 6) start.setDate(start.getDate() - 1);
+    start.setHours(hours < 6 || hours >= 22 ? 22 : hours >= 14 ? 14 : 6, 0, 0, 0);
+    return start;
+  }
+
+  function status(member, now, start) {
+    const boundary = start.getTime();
+    const priorStart = new Date(start);
+    priorStart.setHours(priorStart.getHours() - 8);
+    const events = activity.filter(item => item.id === member.id && item.time <= now);
+    const established = events.filter(item => item.time >= priorStart && item.time < boundary - hour).length >= 2;
+    const current = events.filter(item => item.time >= boundary);
+    const early = events.some(item => item.time >= boundary - hour && item.time < boundary);
+    if (current.some(item => item.label === 'Report for Duty' || item.time >= boundary + 2 * hour)) return 'active';
+    if (!established && (current.length || early)) return 'active';
+    if (established && current.length && now < boundary + 2 * hour) return 'overtime';
+    return null;
+  }
+
+  function render() {
+    get('record').disabled = !clock.validity.valid;
+    if (!clock.validity.valid) return;
+    const now = new Date(clock.value);
+    const start = shiftStart(now);
+    const end = new Date(start);
+    end.setHours(end.getHours() + 8);
+    get('shift-label').textContent = start.toLocaleDateString(undefined, {dateStyle: 'medium'}) +
+      ' · ' + formatter.format(start) + '–' + formatter.format(end);
+    const groups = get('groups');
+    groups.replaceChildren();
+    for (const [header, role] of [['Drivers', 'Driver'], ['Foot Patrol / Firewatch', 'Foot Patrol / Firewatch'], ['Officers by post', 'Officer']]) {
+      groups.append(element('h3', header));
+      const rows = people.filter(member => member.role === role)
+        .map(member => ({...member, status: status(member, now, start)}))
+        .filter(member => member.status)
+        .sort((a, b) => a.post.localeCompare(b.post) ||
+          Number(a.status === 'overtime') - Number(b.status === 'overtime') || a.name.localeCompare(b.name));
+      if (!rows.length) {
+        groups.append(element('p', 'Nobody listed for this shift.', 'muted empty'));
+        continue;
+      }
+      const list = element('ul', '');
+      for (const member of rows) {
+        const item = element('li', '');
+        item.append(element('strong', member.name + (member.status === 'overtime' ? ' (possible overtime)' : ''),
+          member.status === 'overtime' ? 'overtime' : ''));
+        if (member.post) item.append(element('small', member.post, 'muted'));
+        list.append(item);
+      }
+      groups.append(list);
+    }
+    const visibleEvents = activity.filter(item => item.time >= start.getTime() - hour && item.time <= now)
+      .sort((a, b) => b.time - a.time);
+    get('activity').replaceChildren(...visibleEvents.map(item => element('li',
+      formatter.format(new Date(item.time)) + ' · ' + people.find(member => member.id === item.id).name + ' · ' + item.label)));
+    if (!visibleEvents.length) get('activity').append(element('li', 'No activity recorded for this shift.'));
+  }
+
+  function record(item) {
+    activity.push(item);
+    get('feedback').textContent = item.label + ' recorded for ' + people.find(member => member.id === item.id).name + '.';
+    render();
+  }
+
+  function reset() {
+    clock.value = initialTime;
+    activity = example.map(([id, label, time]) => ({id, label, time: new Date(day + 'T' + time).getTime()}));
+    person.value = 'sam';
+    event.selectedIndex = 0;
+    get('feedback').textContent = '';
+    render();
+  }
+
+  person.replaceChildren(...people.map(member => new Option(member.name + ' · ' + member.role, member.id)));
+  get('record').onclick = () => {
+    if (!clock.reportValidity()) return;
+    const member = people.find(candidate => candidate.id === person.value);
+    const item = {id: member.id, label: event.value, time: new Date(clock.value).getTime()};
+    if (item.label !== 'Report for Duty') {
+      record(item);
+      return;
+    }
+    reporting = item;
+    const assignment = member.role === 'Officer' ? 'Officer at ' + member.post
+      : member.role === 'Driver' ? 'Driver' : 'Foot Patrol / Firewatch at ' + member.post;
+    get('duty-message').textContent = 'This does not create a job. It tells your supervisor you are on shift and ready to work as ' + assignment + '.';
+    duty.returnValue = '';
+    duty.showModal();
+  };
+  duty.onclose = () => {
+    if (duty.returnValue === 'confirm') record(reporting);
+    reporting = null;
+  };
+  clock.oninput = render;
+  get('reset').onclick = reset;
+  for (const tab of ['roster', 'details']) {
+    get(tab + '-button').onclick = () => {
+      for (const target of ['roster', 'details']) {
+        get(target).hidden = target !== tab;
+        get(target + '-button').setAttribute('aria-expanded', String(target === tab));
+      }
+    };
+  }
+  reset();
+</script>
+</html>
