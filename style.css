@@ -85,7 +85,6 @@ button:disabled { opacity: .6; cursor: default; }
   padding: 5px 12px;
   font-size: .9rem;
 }
-#reportForDuty { margin: 0 0 14px; }
 #reportDutyDialog .entry-actions { margin-top: 18px; flex-wrap: wrap; }
 #shiftRoster { margin: 20px 0; }
 #rosterShift { margin: 0 0 16px; font-weight: 600; }
