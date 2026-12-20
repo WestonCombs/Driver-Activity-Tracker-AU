@@ -1658,13 +1658,21 @@ function submitAccountForm(form, submit, ready) {
     say('');
     try {
       await submit(values);
-    } catch {
-      say('Could not complete the request. Try again.');
+    } catch (error) {
+      say(accountEmailError(error));
     } finally {
       if (ready) form.inert = false;
       button.disabled = ready ? !ready() : false;
     }
   };
+}
+
+function accountEmailError(error) {
+  const message = String(error?.message || '');
+  if (/three account emails|three emails.*30 minutes|email.*30 minutes/i.test(message)) {
+    return 'You have requested three account emails in the last 30 minutes. Please wait before requesting another.';
+  }
+  return message || 'Could not complete the request. Try again.';
 }
 
 function validateNewPassword(password, confirmation) {
@@ -1757,7 +1765,7 @@ function setupPasswordRecovery() {
   submitAccountForm(forgot, async ({email}) => {
     const {error} = await client.auth.resetPasswordForEmail(email.trim(), {redirectTo: appUrl});
     if (forgot.hidden) return;
-    if (error && error.code !== 'user_not_found') return say(error.message);
+    if (error && error.code !== 'user_not_found') return say(accountEmailError(error));
     forgot.reset();
     showAccessScreen('resetRequested');
   }, () => !forgot.hidden && forgot.checkValidity());
@@ -1778,7 +1786,7 @@ function setupPasswordRecovery() {
       recoveryAuth = auth;
     }
     const {error} = await recoveryAuth.updateUser({password});
-    if (error) return say(error.message);
+    if (error) return say(accountEmailError(error));
     await recoveryAuth.signOut({scope: 'local'});
     recoveryAuth = null;
     recoveryToken = null;
@@ -1975,7 +1983,7 @@ function setupProfileSettings() {
     const previousScreen = screen;
     const {data, error} = await client.rpc('tracker_profile');
     if (profile !== person || viewRole !== role || screen !== previousScreen) return;
-    if (error) return say(error.message);
+    if (error) return say(accountEmailError(error));
     profileReturn = {screen, selection: activitySelection};
     ++generation;
     screen = 'profile';
@@ -2027,7 +2035,7 @@ function setupProfileSettings() {
     const profileVisit = profileReturn;
     const {error} = await client.auth.updateUser({password, current_password});
     if (screen !== 'profile' || profileReturn !== profileVisit) return;
-    if (error) return say(error.message);
+    if (error) return say(accountEmailError(error));
     setProfileFieldEditing(passwordForm, false);
     settings.querySelector('[aria-controls="profilePassword"]').focus();
     showProfileChangeAge('profilePasswordAge', 'Last password change', new Date());
@@ -2040,7 +2048,7 @@ function setupProfileSettings() {
     const {data, error} = await withCurrentPassword(currentEmail, current_password,
       auth => auth.updateUser({email}, {emailRedirectTo: appUrl}));
     if (screen !== 'profile' || profileReturn !== profileVisit) return;
-    if (error) return say(error.message);
+    if (error) return say(accountEmailError(error));
     setProfileFieldEditing(emailForm, false);
     settings.querySelector('[aria-controls="profileEmail"]').focus();
     const updatedEmail = data?.user?.email;
@@ -2084,7 +2092,7 @@ function setupAccounts() {
         nickname: nickname.trim(), roles: selectedRoles()}, emailRedirectTo: appUrl}
     });
     if (signup.hidden) return;
-    if (error) return say(error.message);
+    if (error) return say(accountEmailError(error));
     signup.reset();
     showAccessScreen('accountRequested');
   }, ready);

@@ -73,7 +73,7 @@ If you already applied the original job-comments migration, run supabase/job-com
 
 1. After both job comment migrations, run **supabase/accounts.sql** once in the Supabase SQL Editor. Existing staff keep their roles and shared name prompts. Both confirmation flags start true for those rows. Check that at least one Admin exists.
 2. Deploy **gateway/worker.js** to the existing Cloudflare Worker with its existing settings. Deploy the frontend including **icons/** to Render.
-3. In Supabase Authentication, enable email and password with **Confirm email** on. Set Site URL and allowed redirect URLs to the deployed app URL. Configure SMTP for delivery to staff addresses. Paste **supabase/confirm-signup.html** into the Confirm signup template and use “Confirm your AU Dispatch Hub account” as the subject. Enable new user signups last.
+3. In Supabase Authentication, enable email and password with **Confirm email** on. Set Site URL and allowed redirect URLs to the deployed app URL. Enable new user signups last. The AU Dispatch Hub Send Email hook described below delivers the signup message through Brevo.
 4. Test registration with a new address. Confirm the email and open Manager tools → User management as an Admin. Review the requested roles before approving. Manage Account Permissions includes approved accounts with zero roles so a manager can restore access. Remove Supervisor first to edit its included roles individually.
 
 For a new Admin, create an auto-confirmed Auth user in Supabase and insert its staff row with role `admin`. For an existing staff member, update the role in Supabase. Admins bypass the app approval checks and are excluded from both management tables. Never grant admin through user metadata.
@@ -83,9 +83,9 @@ Blocking denies protected requests immediately. The app checks access every five
 ## Enable account management and password recovery
 
 1. Run **supabase/account-management.sql** in the Supabase SQL Editor after **accounts.sql**.
-2. In Supabase Auth, keep email confirmation enabled and turn off **Secure email change** so the confirmation goes to the new address. Use the **Change Email Address** template with a link to `{{ .ConfirmationURL }}`.
+2. In Supabase Auth, keep email confirmation enabled. The current account flow has **Secure email change** turned off so the confirmation goes to the new address; the Brevo hook also supports secure changes that send to both old and new addresses.
 3. Set the minimum password length to **6** with no required character classes or leaked-password filter. Enable **Require current password** for password updates and leave the separate **Require reauthentication when changing password** setting disabled. The reset flow uses a recovery session.
-4. Paste **supabase/reset-password.html** into the **Reset Password** email template. Keep SMTP enabled and allow the deployed app URL as a redirect.
+4. Keep the deployed app URL in the Auth redirect allow list. The Send Email hook below provides the branded password reset and email change messages.
 5. Deploy the updated Worker before deploying the frontend. With a test account, verify password reset, password changes, and the yellow email status before the new address is confirmed. Verify the old address still signs in while the change is pending, then confirm the new address and test sign-in with it.
 6. In **Manage Account Permissions**, verify that canceling a role change leaves the checkbox and the account's access unchanged. In **User management**, cancel each deletion prompt with a test account before testing a fully confirmed deletion and registering the same email again.
 
@@ -98,6 +98,19 @@ Run **supabase/profile-and-current-jobs.sql** after **account-management.sql** a
 Run **supabase/account-change-history.sql** before deploying the account settings update. History starts when the migration is applied. The email-change date updates when Auth switches the account to the new address.
 
 Run **supabase/account-role-review.sql** before deploying the updated account approval flow. Admins can adjust requested roles and approve the account in one operation.
+
+## Send Auth email through Brevo and limit retries
+
+Supabase Auth creates and verifies the links. Its **Send Email** Auth hook sends signup, password recovery, email change, invitation, magic link, reauthentication, and enabled security notification emails through Brevo's transactional email API. Sender name defaults to **AU Dispatch Hub**; `BREVO_SENDER_EMAIL` must be a verified Brevo sender. A verified custom-domain sender is recommended for production deliverability.
+
+1. In the Supabase SQL Editor, run **supabase/auth-email-rate-limit.sql** once after the account migrations have created the `tracker_private` schema.
+2. Deploy `supabase/functions/send-auth-email` with the Supabase CLI: `supabase functions deploy send-auth-email --no-verify-jwt`.
+3. Set these Edge Function secrets: `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_APP_URL`, `AUTH_EMAIL_RATE_LIMIT_PEPPER`, and `SEND_EMAIL_HOOK_SECRET`. `BREVO_SENDER_NAME` is optional and defaults to `AU Dispatch Hub`. Keep the service role key, Brevo API key, hook secret, and rate-limit pepper server-side; never put them in `config.js` or frontend code. Use a newly generated random pepper and keep it stable after deployment so existing rate-limit hashes remain consistent.
+4. In Supabase Authentication → Hooks, add an HTTPS **Send Email** hook pointing at `https://<project-ref>.supabase.co/functions/v1/send-auth-email`. Copy the generated hook secret into `SEND_EMAIL_HOOK_SECRET`, then enable the hook. When enabled, it replaces SMTP delivery for Auth emails.
+5. In Brevo, verify the sender and domain, and make sure transactional email is enabled. The code sends inline transactional content; it does not require Brevo template IDs. Supabase redirects still need to allow the deployed AU Dispatch Hub URL.
+6. Verify signup confirmation, forgot password, email address change, and password/email-change security notifications if you enable them in Supabase Auth. Three messages per account are allowed in any rolling 30-minute period. A fourth request is rejected until one of the previous three falls outside that window. The same cap also applies by normalized recipient address, including signup requests that do not yet have a stable Auth account ID. A secure email change that sends to both the old and new addresses counts as two messages.
+
+This limit only blocks sending more account emails; it does not disable sign-in or lock users out of the application. Delivery failures count toward the cap because quota is reserved before sending to prevent concurrent requests from exceeding it.
 
 Run **supabase/role-requests.sql** and deploy the updated Worker before deploying the profile access request feature. Supervisors and admins can approve submitted Driver and Officer requests under **Manage Account Permissions**.
 
