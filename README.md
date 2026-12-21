@@ -74,7 +74,7 @@ If you already applied the original job-comments migration, run supabase/job-com
 1. After both job comment migrations, run **supabase/accounts.sql** once in the Supabase SQL Editor. Existing staff keep their roles and shared name prompts. Both confirmation flags start true for those rows. Check that at least one Admin exists.
 2. Deploy **gateway/worker.js** to the existing Cloudflare Worker with its existing settings. Deploy the frontend including **icons/** to Render.
 3. In Supabase Authentication, enable email and password with **Confirm email** on. Set Site URL and allowed redirect URLs to the deployed app URL. Enable new user signups last. The AU Dispatch Hub Send Email hook described below delivers the signup message through Brevo.
-4. Test registration with a new address. Confirm the email and open Manager tools → User management as an Admin. Review the requested roles before approving. Manage Account Permissions includes approved accounts with zero roles so a manager can restore access. Remove Supervisor first to edit its included roles individually.
+4. Test registration with a new address. Confirm the email and open Manager tools → Manage Users Accounts as an Admin. Review the requested roles before approving. Manage Account Permissions includes approved accounts with zero roles so a manager can restore access. Remove Supervisor first to edit its included roles individually.
 
 For a new Admin, create an auto-confirmed Auth user in Supabase and insert its staff row with role `admin`. For an existing staff member, update the role in Supabase. Admins bypass the app approval checks and are excluded from both management tables. Never grant admin through user metadata.
 
@@ -87,7 +87,7 @@ Blocking denies protected requests immediately. The app checks access every five
 3. Set the minimum password length to **6** with no required character classes or leaked-password filter. Enable **Require current password** for password updates and leave the separate **Require reauthentication when changing password** setting disabled. The reset flow uses a recovery session.
 4. Keep the deployed app URL in the Auth redirect allow list. The Send Email hook below provides the branded password reset and email change messages.
 5. Deploy the updated Worker before deploying the frontend. With a test account, verify password reset, password changes, and the yellow email status before the new address is confirmed. Verify the old address still signs in while the change is pending, then confirm the new address and test sign-in with it.
-6. In **Manage Account Permissions**, verify that canceling a role change leaves the checkbox and the account's access unchanged. In **User management**, cancel each deletion prompt with a test account before testing a fully confirmed deletion and registering the same email again.
+6. In **Manage Account Permissions**, verify that canceling a role change leaves the checkbox and the account's access unchanged. In **Manage Users Accounts**, cancel each deletion prompt with a test account before testing a fully confirmed deletion and registering the same email again.
 
 Account deletion removes the Supabase identity and staff record and preserves job and audit history. The app records the deletion in the audit log.
 

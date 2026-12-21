@@ -4,7 +4,7 @@ import { setupMessenger } from './messenger.js';
 
 const views = { post: 'Officer', driver: 'Driver', patrol: 'Foot Patrol / Firewatch', supervisor: 'Supervisor', admin: 'Admin' };
 const screens = { post: 'Service Requests', driver: 'Driver Activity', patrol: 'Foot Patrol / Firewatch Activity', glance: 'At a Glance',
-  details: 'More Details', roster: 'Shift Roster', accounts: 'User management', roles: 'Manage Account Permissions', options: 'Dashboard Configuration', audit: 'Audit Log', recent: 'Recent requests' };
+  details: 'More Details', roster: 'Shift Roster', accounts: 'Manage Users Accounts', roles: 'Manage Account Permissions', options: 'Dashboard Configuration', audit: 'Audit Log', recent: 'Recent requests' };
 const statuses = { Pending: 'pending', 'In progress': 'in-progress', Complete: 'complete' };
 const activityColumns = ['ID', 'Type', 'Requested by', 'Location', 'Service / Action',
   'Assigned to', 'Status', 'Requested / Started', 'Claimed', 'Completed', 'Duration', 'Notes'];
