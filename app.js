@@ -42,6 +42,8 @@ const expandedJobs = new Set();
 let activitySelection;
 let pendingActivityDate;
 let supervisorActivityKey;
+let recentWeek;
+let recentJob;
 
 function dateKey(date) {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
@@ -87,7 +89,7 @@ function selectActivity(selection) {
   get('records').replaceChildren();
 }
 let client, profile, busy = false, generation = 0, previousRows = '';
-const resetMessenger = setupMessenger((name,args) => client.rpc(name,args));
+const resetMessenger = setupMessenger((name,args) => client.rpc(name,args), openCompletedJob);
 let viewRole, screen, catalog = [], catalogKey = '', operatorMultiUserControls = false;
 let catalogState;
 let auditPage = 0;
@@ -568,7 +570,7 @@ async function selectPatrolBuilding(postId, preview, visit, button) {
   }
 }
 
-async function showView(role, nextScreen = role === 'operations' ? 'glance' : role, selection = currentSelection()) {
+async function showView(role, nextScreen = role === 'operations' ? 'glance' : role, selection = currentSelection(), job) {
   closeProfileSettings();
   patrolBuildingLink.hidden = role !== 'patrol';
   const keepEntry = role === viewRole && (nextScreen === 'recent' || screen === 'recent');
@@ -577,12 +579,14 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   ++generation;
   previousRows = '';
   page = 0;
+  recentJob = job;
+  recentWeek = job ? weekStart(new Date(job.completedAt)) : undefined;
   const preview = elevated() && role !== 'operations';
   const operator = role === 'operations';
   get('workspace').hidden = false;
   get('screen').textContent = screens[screen];
   get('home').hidden = screen === (operator ? 'glance' : role);
-  get('recentMenu').hidden = operator;
+  get('recentMenu').hidden = false;
   renderProfiles();
   get('directory').hidden = !['roles','accounts'].includes(screen);
   get('auditPanel').hidden = screen !== 'audit';
@@ -595,7 +599,7 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   get('records').replaceChildren();
   optionManager.hidden = screen !== 'options';
   get('moreDetails').hidden = screen !== 'glance';
-  get('openShiftRoster').hidden = !operator || screen !== 'glance';
+  get('openShiftRoster').hidden = !elevated();
   get('shiftRoster').hidden = screen !== 'roster';
   get('activityFilters').hidden = screen !== 'glance' && screen !== 'details';
   for (const filter of get('activityFilters').querySelectorAll('details[open]')) filter.open = false;
@@ -1417,16 +1421,101 @@ async function refreshAudit(current) {
 }
 
 let page = 0;
+function weekStart(date) {
+  return dateKey(new Date(date.getFullYear(), date.getMonth(), date.getDate() - date.getDay()));
+}
+
+function openCompletedJob(job) {
+  if (!profile || !viewRole) return;
+  closeMenus();
+  showView(viewRole, 'recent', undefined, job);
+}
+
+async function refreshRecent(current) {
+  const todayWeek = weekStart(new Date());
+  const week = recentWeek || todayWeek;
+  const start = dateAt(week).toISOString();
+  const end = dateAt(week, 7 * 24).toISOString();
+  const actor = profile.id;
+  const completed = (columns, options) => client.from('jobs').select(columns, options)
+    .eq('status', 'Complete').or(`creator.eq.${actor},driver.eq.${actor},patrol.eq.${actor}`);
+  const target = recentJob;
+  let historyPage = page;
+  if (target) {
+    const {count, error} = await completed('id', {count: 'exact', head: true})
+      .gte('history_at', start).lt('history_at', end)
+      .or(`history_at.gt.${target.completedAt},and(history_at.eq.${target.completedAt},id.gt.${target.id})`);
+    if (current !== generation) return;
+    if (error) return say('Could not locate the completed job.');
+    historyPage = Math.floor(count / activityPageSize);
+  }
+  const [result, earlier, later] = await Promise.all([
+    completed(jobListColumns).gte('history_at', start).lt('history_at', end)
+      .order('history_at', {ascending: false}).order('id', {ascending: false})
+      .range(historyPage * activityPageSize, (historyPage + 1) * activityPageSize),
+    completed('history_at').lt('history_at', start).order('history_at', {ascending: false}).limit(1),
+    completed('history_at').gte('history_at', end).order('history_at', {ascending: true}).limit(1)
+  ]);
+  if (current !== generation) return;
+  if (result.error || earlier.error || later.error) return say('Could not refresh completed jobs. Check your connection.');
+  page = historyPage;
+  recentJob = undefined;
+  const jobs = result.data.slice(0, activityPageSize);
+  const hasNext = result.data.length > activityPageSize;
+  const previousWeek = earlier.data.length ? weekStart(new Date(earlier.data[0].history_at)) : null;
+  const nextWeek = later.data.length ? weekStart(new Date(later.data[0].history_at)) : week < todayWeek ? todayWeek : null;
+  updateUnreadBadges(jobs);
+  const key = JSON.stringify([week, page, jobs, hasNext, previousWeek, nextWeek, canWork()], omitUnreadCounts);
+  if (!target && key === previousRows) return;
+  previousRows = key;
+  const records = get('records');
+  const weeks = node('div', '', 'toolbar');
+  const weekButton = (text, label, next) => {
+    const button = node('button', text, 'secondary');
+    button.type = 'button';
+    button.setAttribute('aria-label', label);
+    button.disabled = !next;
+    button.onclick = () => {
+      recentWeek = next === todayWeek ? undefined : next;
+      page = 0;
+      refresh();
+    };
+    return button;
+  };
+  const range = node('span', activityDateFormat.format(dateAt(week)) + ' – ' +
+    activityDateFormat.format(dateAt(week, 6 * 24)));
+  range.setAttribute('aria-live', 'polite');
+  weeks.append(weekButton('←', 'Previous week with jobs', previousWeek), range,
+    weekButton('→', 'Next week', nextWeek));
+  records.replaceChildren(node('h3', 'Completed jobs'), weeks);
+  let focusedJob;
+  for (const job of jobs) {
+    const card = mobile(viewRole) ? driverItem(job) : item(job);
+    records.append(card);
+    if (job.id === target?.id) focusedJob = card;
+  }
+  if (!jobs.length) records.append(node('p', 'No jobs were completed this week.', 'muted'));
+  appendPaging(records, page, hasNext);
+  if (target) {
+    if (focusedJob) {
+      focusedJob.tabIndex = -1;
+      focusedJob.focus();
+    } else {
+      get('screen').focus();
+      say('This completed job is no longer available.');
+    }
+  }
+}
+
 function jobsForView(query, access) {
   if (viewRole === 'post') return query.or('creator_session.eq.' + profile.session_id + ',and(creator_session.is.null,creator.eq.' + profile.id + ')');
   if (viewRole === 'patrol') {
     query.eq('dispatch_role', 'patrol');
-    if (screen === 'recent' || access.patrol_post_id == null) query.eq('patrol_session', profile.session_id);
+    if (access.patrol_post_id == null) query.eq('patrol_session', profile.session_id);
     else query.eq('patrol_queue_job', true);
   }
   if (viewRole === 'driver') {
     query.or('dispatch_role.eq.driver,assistance_requested_at.not.is.null');
-    if (screen === 'recent') query.or('driver_session.eq.' + profile.session_id + ',and(driver_session.is.null,driver.eq.' + profile.id + ')');
   }
   return query;
 }
@@ -1585,6 +1674,7 @@ async function refresh() {
   if (!screen || !viewRole) return;
   if (screen === 'profile') return;
   if (screen === 'roster') return refreshShiftRoster(current);
+  if (screen === 'recent') return refreshRecent(current);
   if (screen === 'accounts' || screen === 'roles') return refreshDirectory(current);
   if (screen === 'audit') {
     await refreshAudit(current);
@@ -1595,13 +1685,9 @@ async function refresh() {
     return;
   }
   const managing = screen === 'options';
-  const recent = screen === 'recent';
   const scopedJobs = managing ? null : jobsForView(client.from('jobs').select(jobListColumns), access.data);
   const [result, available, controls] = await Promise.all([
-    recent ? scopedJobs.eq('status', 'Complete')
-      .order('completed_at', {ascending: false, nullsFirst: false}).order('id', {ascending: false})
-      .range(page * activityPageSize, (page + 1) * activityPageSize)
-      : scopedJobs?.neq('status', 'Complete').order('created_at'),
+    scopedJobs?.neq('status', 'Complete').order('created_at'),
     loadJobOptions(),
     elevated() ? client.rpc('operator_controls_enabled') : { data: false }
   ]);
@@ -1641,20 +1727,12 @@ async function refresh() {
     say('Could not refresh jobs. Check your connection.');
     return;
   }
-  const hasNext = recent && result.data.length > activityPageSize;
-  const jobs = recent ? result.data.slice(0, activityPageSize) : result.data;
+  const jobs = result.data;
   updateUnreadBadges(jobs);
-  const key = JSON.stringify([page, jobs, hasNext, canWork(), access.data.patrol_post_id], omitUnreadCounts);
+  const key = JSON.stringify([jobs, canWork(), access.data.patrol_post_id], omitUnreadCounts);
   if (key === previousRows) return;
   previousRows = key;
   const records = get('records');
-  if (recent) {
-    records.replaceChildren(node('h3', 'Completed jobs'));
-    for (const job of jobs) records.append(mobile(viewRole) ? driverItem(job) : item(job));
-    if (!jobs.length) records.append(node('p', 'No completed jobs to show.', 'muted'));
-    appendPaging(records, page, hasNext);
-    return;
-  }
   const active = get('active');
   active.replaceChildren();
   const isMobile = mobile(viewRole);
@@ -1855,15 +1933,15 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     showView('operations', nextScreen, selection);
     get('screen').focus();
   };
-  const navigateStaff = nextScreen => {
-    if (viewRole !== 'post' && !mobile(viewRole)) return;
+  const navigateRecent = () => {
+    if (!profile || !viewRole) return;
     accountMenu.open = false;
-    showView(viewRole, nextScreen);
+    showView(viewRole, 'recent');
     get('screen').focus();
   };
   get('brandHome').onclick = returnToDefaultScreen;
   get('home').onclick = returnToDefaultScreen;
-  get('recentMenu').onclick = () => navigateStaff('recent');
+  get('recentMenu').onclick = navigateRecent;
   get('moreDetails').onclick = () => navigate('details', activitySelection);
   get('openShiftRoster').onclick = () => navigate('roster');
   const activityFilters = get('activityFilters');
@@ -2446,7 +2524,6 @@ function setupProfileSettings() {
     profileReturn = {screen, selection: activitySelection};
     ++generation;
     screen = 'profile';
-    get('openShiftRoster').hidden = true;
     patrolBuildingLink.hidden = true;
     get('workspace').hidden = true;
     get('home').hidden = false;

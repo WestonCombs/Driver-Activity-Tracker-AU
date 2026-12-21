@@ -145,7 +145,7 @@ Apply [multi-job-dispatch.sql](supabase/multi-job-dispatch.sql) after the buildi
 
 ## Enable Shift Roster
 
-Apply [shift-roster.sql](supabase/shift-roster.sql) after the officer work location and multiple request claim migrations. Deploy the gateway Worker before deploying the updated frontend. The roster starts collecting activity after deployment. It uses the manager's device time zone for the 6 AM, 2 PM, and 10 PM shift boundaries. Supervisors and admins open **Shift Roster** under the app title. Staff use **Report for Duty** on their dashboard.
+Apply [shift-roster.sql](supabase/shift-roster.sql) after the officer work location and multiple request claim migrations. Deploy the gateway Worker before deploying the updated frontend. The roster starts collecting activity after deployment. It uses the manager's device time zone for the 6 AM, 2 PM, and 10 PM shift boundaries. Supervisors and admins open **Shift Roster** from the account menu. Staff use **Report for Duty** on their dashboard.
 
 ## Enable account display settings
 
@@ -159,4 +159,6 @@ Apply [option-order.sql](supabase/option-order.sql) and deploy the updated gatew
 
 Apply [supervisor-activity.sql](supabase/supervisor-activity.sql) after the building self-assignment and custom option order migrations. Deploy the gateway Worker before the frontend. Supervisors start and finish their own activities on **At a Glance**. In **Dashboard Configuration → Supervisor**, supervisors and admins can edit and reorder the actions. The migration adds **Site walkthrough** and **Shift handoff** to get started.
 
-Apply [transport-messenger.sql](supabase/transport-messenger.sql) after supervisor activities. It adds **Transport individual to office** and the messenger. Deploy the updated gateway before the frontend. Admins can enable **Direct messages** and **File sharing** independently in the messenger. Both start disabled. File sharing currently stores attachments up to 512 KB in Supabase.
+Apply [transport-messenger.sql](supabase/transport-messenger.sql) after supervisor activities. It adds **Transport individual to office** and the messenger. Deploy the updated gateway before the frontend. File sharing stores attachments up to 512 KB in Supabase.
+
+Apply [job-chat-and-recent-requests.sql](supabase/job-chat-and-recent-requests.sql) after the transport migration and before deploying the updated frontend. It disables direct messages and file sharing. To enable either feature later, set its `direct` or `files` flag in the private database configuration `tracker_private.messenger_flags` using the Supabase SQL Editor.
