@@ -20,13 +20,17 @@
         <div class="patrol-picker-header">
           <div class="patrol-picker-identity">
             <img src="icons/patrol.png" alt="">
-            <div><strong>Foot Patrol / Firewatch</strong><p>Make a selection</p></div>
+            <div><strong>Choose a patrol building</strong><p>Foot Patrol / Firewatch</p></div>
           </div>
           <button type="button" id="closePatrolProfilePicker" aria-label="Close building picker">
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7"/></svg>
           </button>
         </div>
+        <label id="patrolBuildingSearchLabel" hidden>Search buildings
+          <input type="search" id="patrolBuildingSearch" placeholder="Building name or number">
+        </label>
         <div id="patrolProfileBuildings"></div>
+        <p id="patrolBuildingSearchEmpty" role="status" hidden>No buildings match your search.</p>
         <p id="patrolProfileStatus" role="status"></p>
       </section>
     </div>
@@ -37,27 +41,21 @@
       </svg>
     </button>
     <details id="accountMenu" name="header-menu" hidden>
-      <summary aria-label="Account menu"><span aria-hidden="true">☰</span></summary>
+      <summary aria-label="Account menu"><span class="account-menu-icon" aria-hidden="true"></span></summary>
       <div class="menu-panel">
-        <button id="tools" hidden>Manager tools</button>
-        <button type="button" id="recentMenu" class="secondary" hidden>Recent requests</button>
-        <button type="button" id="openShiftRoster" class="secondary" hidden>Shift Roster</button>
-        <button type="button" id="manageProfile" class="secondary" hidden>Settings</button>
-        <button type="button" id="logout" class="secondary">Sign out</button>
+        <div class="account-menu-group">
+          <button type="button" id="recentMenu" hidden>Recent requests</button>
+          <button type="button" id="openShiftRoster" hidden>Shift Roster</button>
+          <button type="button" id="tools" hidden>Manager tools</button>
+        </div>
+        <div class="account-menu-group">
+          <button type="button" id="manageProfile" hidden>Settings</button>
+          <button type="button" id="logout">Sign out</button>
+        </div>
       </div>
     </details>
     </div>
   </header>
-  <aside id="drawer" hidden>
-    <button id="toggleTools" aria-label="Manager tools" aria-expanded="false">Tools</button>
-    <nav inert>
-      <strong>Manager tools</strong>
-      <button id="accountsMenu">Manage Users Accounts</button>
-      <button id="rolesMenu">Manage Account Permissions</button>
-      <button id="manageOptions">Dashboard Configuration</button>
-      <button id="auditMenu">Audit log</button>
-    </nav>
-  </aside>
   <p id="notice" role="status"></p>
   <form class="access-card" id="login" data-title="Staff sign-in" hidden>
     <label for="loginEmail">Email</label>
@@ -67,10 +65,10 @@
       <input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
       <button class="password-eye" type="button" data-password-toggle="loginPassword" aria-label="Show password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-gap" d="m3 3 18 18" stroke="var(--profile-input-bg, white)" stroke-width="4.5"/><path class="password-eye-slash" d="m3 3 18 18"/></svg></button>
     </div>
+    <a class="access-recovery-link" href="?page=forgot-password">Forgot password?</a>
     <div class="access-actions">
-      <button type="submit">Sign in</button>
+      <button type="submit" data-pending-label="Signing in…">Sign in</button>
       <button type="button" class="secondary" id="register">Create an account</button>
-      <a href="?page=forgot-password">Forgot password?</a>
     </div>
   </form>
   <form class="access-card" id="signup" data-title="Create an account" hidden>
@@ -87,23 +85,24 @@
       <input id="signupPassword" name="password" type="password" autocomplete="new-password" minlength="6" aria-describedby="signupPasswordRule" required>
       <button class="password-eye" type="button" data-password-toggle="signupPassword" aria-label="Show new password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-gap" d="m3 3 18 18" stroke="var(--profile-input-bg, white)" stroke-width="4.5"/><path class="password-eye-slash" d="m3 3 18 18"/></svg></button>
     </div>
+    <p class="muted access-password-rule" id="signupPasswordRule">Use at least 6 characters.</p>
     <div data-password-confirmation>
       <label for="signupPasswordConfirmation">Confirm new password</label>
-      <input id="signupPasswordConfirmation" name="confirmation" type="password" autocomplete="new-password" required>
+      <input id="signupPasswordConfirmation" name="confirmation" type="password" autocomplete="new-password" aria-describedby="signupPasswordFeedback" required>
+      <p class="access-password-feedback" id="signupPasswordFeedback" data-password-feedback role="status"></p>
     </div>
-    <p class="muted access-password-rule" id="signupPasswordRule">Use at least 6 characters for your new password.</p>
     <fieldset aria-describedby="signupRoleHelp">
       <legend>Requested roles</legend>
-      <p class="muted" id="signupRoleHelp">Which roles do you contribute to while working on site? Select all that apply.</p>
+      <p class="muted" id="signupRoleHelp">Select at least one role you perform on site.</p>
       <div class="access-roles">
-        <label><input type="checkbox" name="requestedRole" value="driver"> Driver</label>
-        <label><input type="checkbox" name="requestedRole" value="patrol"> Foot Patrol / Firewatch</label>
-        <label><input type="checkbox" name="requestedRole" value="post"> Officer</label>
-        <label><input type="checkbox" name="requestedRole" value="supervisor"> Supervisor</label>
+        <label><input type="checkbox" name="requestedRole" value="driver"><span>Driver</span></label>
+        <label><input type="checkbox" name="requestedRole" value="patrol"><span>Foot Patrol / Firewatch</span></label>
+        <label><input type="checkbox" name="requestedRole" value="post"><span>Officer</span></label>
+        <label><input type="checkbox" name="requestedRole" value="supervisor"><span>Supervisor</span></label>
       </div>
     </fieldset>
     <div class="access-actions">
-      <button type="submit" disabled>Request account</button>
+      <button type="submit" data-pending-label="Requesting account…" disabled>Request account</button>
       <button type="button" id="backLogin" class="secondary">Back to sign in</button>
     </div>
   </form>
@@ -111,7 +110,7 @@
     <p class="muted">Enter the email address you use to sign in. We’ll send you a link to reset your password.</p>
     <label for="forgotPasswordEmail">Email</label>
     <input id="forgotPasswordEmail" name="email" type="email" autocomplete="email" required>
-    <div class="access-actions"><button type="submit">Send reset link</button><a class="access-secondary" href="?">Back to sign in</a></div>
+    <div class="access-actions"><button type="submit" data-pending-label="Sending reset link…">Send reset link</button><a class="access-secondary" href="?">Back to sign in</a></div>
   </form>
   <form class="access-card" id="resetPassword" data-title="Reset password" hidden>
     <label for="recoveryPassword">New password</label>
@@ -119,13 +118,14 @@
       <input id="recoveryPassword" name="password" type="password" autocomplete="new-password" minlength="6" aria-describedby="recoveryPasswordRule" required>
       <button class="password-eye" type="button" data-password-toggle="recoveryPassword" aria-label="Show new password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-gap" d="m3 3 18 18" stroke="var(--profile-input-bg, white)" stroke-width="4.5"/><path class="password-eye-slash" d="m3 3 18 18"/></svg></button>
     </div>
+    <p class="muted access-password-rule" id="recoveryPasswordRule">Use at least 6 characters.</p>
     <div data-password-confirmation>
       <label for="recoveryPasswordConfirmation">Confirm new password</label>
-      <input id="recoveryPasswordConfirmation" name="confirmation" type="password" autocomplete="new-password" required>
+      <input id="recoveryPasswordConfirmation" name="confirmation" type="password" autocomplete="new-password" aria-describedby="recoveryPasswordFeedback" required>
+      <p class="access-password-feedback" id="recoveryPasswordFeedback" data-password-feedback role="status"></p>
     </div>
-    <p class="muted access-password-rule" id="recoveryPasswordRule">Use at least 6 characters for your new password.</p>
     <div class="access-actions">
-      <button type="submit" disabled>Reset password</button>
+      <button type="submit" data-pending-label="Resetting password…" disabled>Reset password</button>
       <a class="access-secondary" href="?page=forgot-password">Request a new link</a>
     </div>
   </form>
@@ -154,9 +154,14 @@
     <div class="access-actions"><a class="access-secondary" href="?page=forgot-password">Request a new link</a><a class="access-secondary" href="?">Back to sign in</a></div>
   </section>
 
-  <section id="profileSettings" hidden>
+  <section id="profileSettings" data-section="appearance" hidden>
+    <nav id="profileSections" aria-label="Settings sections">
+      <button type="button" class="secondary" data-section="appearance" aria-controls="profileAppearance" aria-pressed="true">Appearance</button>
+      <button type="button" class="secondary" data-section="name" aria-controls="profileName" aria-pressed="false">Name</button>
+      <button type="button" class="secondary" data-section="signin" aria-controls="profileSignIn" aria-pressed="false">Sign-in</button>
+    </nav>
     <div class="profile-display-layout">
-      <section class="sheet" aria-labelledby="displaySettingsHeading">
+      <section class="sheet" id="profileAppearance" aria-labelledby="displaySettingsHeading">
         <h2 id="displaySettingsHeading">Display settings</h2>
         <fieldset id="displayControls" aria-labelledby="displaySettingsHeading">
           <div class="display-mode">
@@ -171,84 +176,87 @@
           </div>
           <fieldset>
             <legend>App color</legend>
+            <div id="displayShadePicker" role="group" aria-label="Color shade"></div>
             <div id="displayPalette" class="display-palette"></div>
           </fieldset>
         </fieldset>
         <p id="displayStatus" class="muted" role="status"></p>
       </section>
-      <section class="sheet" aria-labelledby="displayNameHeading">
+      <section class="sheet" id="profileName" aria-labelledby="displayNameHeading">
         <h2 id="displayNameHeading">Display name</h2>
         <form class="profile-field" data-name="first_name">
           <label for="first_name">First name</label>
           <div class="profile-entry">
             <input id="first_name" name="first_name" autocomplete="given-name" maxlength="39" required>
-            <button type="submit" class="secondary" disabled>Submit</button>
+            <button type="submit" class="secondary" aria-label="Save first name" disabled>Save</button>
           </div>
         </form>
         <form class="profile-field" data-name="last_name">
           <label for="last_name">Last name</label>
           <div class="profile-entry">
             <input id="last_name" name="last_name" autocomplete="family-name" maxlength="39" required>
-            <button type="submit" class="secondary" disabled>Submit</button>
+            <button type="submit" class="secondary" aria-label="Save last name" disabled>Save</button>
           </div>
         </form>
         <form class="profile-field" data-name="nickname">
           <label for="nickname">Nickname</label>
           <div class="profile-entry">
             <input id="nickname" name="nickname" autocomplete="nickname" maxlength="80">
-            <button type="submit" class="secondary" disabled>Submit</button>
+            <button type="submit" class="secondary" aria-label="Save nickname" disabled>Save</button>
           </div>
         </form>
       </section>
     </div>
-    <section class="sheet" aria-labelledby="profilePasswordHeading">
-      <div class="profile-section-heading">
-        <div>
-          <h2 id="profilePasswordHeading">Password</h2>
-          <p class="muted profile-change-age" id="profilePasswordAge"></p>
+    <div id="profileSignIn">
+      <section class="sheet" aria-labelledby="profilePasswordHeading">
+        <div class="profile-section-heading">
+          <div>
+            <h2 id="profilePasswordHeading">Password</h2>
+            <p class="muted profile-change-age" id="profilePasswordAge"></p>
+          </div>
+          <button type="button" class="secondary" aria-controls="profilePassword" aria-expanded="false">Change</button>
         </div>
-        <button type="button" class="secondary" aria-controls="profilePassword" aria-expanded="false">Change</button>
-      </div>
-      <form id="profilePassword" class="profile-field profile-details" hidden>
-        <label for="profileCurrentPassword">Current password</label>
-        <div class="password-entry">
-          <input id="profileCurrentPassword" name="current_password" type="password" autocomplete="current-password" required>
-          <button class="password-eye" type="button" data-password-toggle="profileCurrentPassword" aria-label="Show current password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-gap" d="m3 3 18 18" stroke="var(--profile-input-bg, white)" stroke-width="4.5"/><path class="password-eye-slash" d="m3 3 18 18"/></svg></button>
+        <form id="profilePassword" class="profile-field profile-details" hidden>
+          <label for="profileCurrentPassword">Current password</label>
+          <div class="password-entry">
+            <input id="profileCurrentPassword" name="current_password" type="password" autocomplete="current-password" required>
+            <button class="password-eye" type="button" data-password-toggle="profileCurrentPassword" aria-label="Show current password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-gap" d="m3 3 18 18" stroke="var(--profile-input-bg, white)" stroke-width="4.5"/><path class="password-eye-slash" d="m3 3 18 18"/></svg></button>
+          </div>
+          <label for="newPassword">New password</label>
+          <div class="password-entry">
+            <input id="newPassword" name="password" type="password" autocomplete="new-password" required minlength="6" aria-describedby="profilePasswordRule">
+            <button class="password-eye" type="button" data-password-toggle="newPassword" aria-label="Show new password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-gap" d="m3 3 18 18" stroke="var(--profile-input-bg, white)" stroke-width="4.5"/><path class="password-eye-slash" d="m3 3 18 18"/></svg></button>
+          </div>
+          <div id="profilePasswordConfirmation" data-password-confirmation>
+            <label for="profileConfirmPassword">Confirm new password</label>
+            <input id="profileConfirmPassword" name="confirmation" type="password" autocomplete="new-password" required>
+          </div>
+          <p class="muted" id="profilePasswordRule">Use at least 6 characters for the new password.</p>
+          <div class="profile-actions"><button type="submit" disabled>Save password</button></div>
+        </form>
+      </section>
+      <section class="sheet" aria-labelledby="profileEmailHeading">
+        <div class="profile-section-heading">
+          <div>
+            <h2 id="profileEmailHeading">Email</h2>
+            <p class="profile-current-email" id="profileCurrentEmail"></p>
+            <p class="muted profile-change-age" id="profileEmailAge"></p>
+          </div>
+          <button type="button" class="secondary" aria-controls="profileEmail" aria-expanded="false">Change</button>
         </div>
-        <label for="newPassword">New password</label>
-        <div class="password-entry">
-          <input id="newPassword" name="password" type="password" autocomplete="new-password" required minlength="6" aria-describedby="profilePasswordRule">
-          <button class="password-eye" type="button" data-password-toggle="newPassword" aria-label="Show new password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-gap" d="m3 3 18 18" stroke="var(--profile-input-bg, white)" stroke-width="4.5"/><path class="password-eye-slash" d="m3 3 18 18"/></svg></button>
-        </div>
-        <div id="profilePasswordConfirmation" data-password-confirmation>
-          <label for="profileConfirmPassword">Confirm new password</label>
-          <input id="profileConfirmPassword" name="confirmation" type="password" autocomplete="new-password" required>
-        </div>
-        <p class="muted" id="profilePasswordRule">Use at least 6 characters for the new password.</p>
-        <div class="profile-actions"><button type="submit" disabled>Submit</button></div>
-      </form>
-    </section>
-    <section class="sheet" aria-labelledby="profileEmailHeading">
-      <div class="profile-section-heading">
-        <div>
-          <h2 id="profileEmailHeading">Email</h2>
-          <p class="profile-current-email" id="profileCurrentEmail"></p>
-          <p class="muted profile-change-age" id="profileEmailAge"></p>
-        </div>
-        <button type="button" class="secondary" aria-controls="profileEmail" aria-expanded="false">Change</button>
-      </div>
-      <p id="pendingEmail" hidden></p>
-      <form id="profileEmail" class="profile-field profile-details" hidden>
-        <label for="profileEmailAddress">New email</label>
-        <input id="profileEmailAddress" name="email" type="email" autocomplete="email" required>
-        <label for="profileEmailPassword">Enter your current password to change your email</label>
-        <div class="password-entry">
-          <input id="profileEmailPassword" name="current_password" type="password" autocomplete="current-password" required>
-          <button class="password-eye" type="button" data-password-toggle="profileEmailPassword" aria-label="Show current password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-gap" d="m3 3 18 18" stroke="var(--profile-input-bg, white)" stroke-width="4.5"/><path class="password-eye-slash" d="m3 3 18 18"/></svg></button>
-        </div>
-        <div class="profile-actions"><button type="submit" disabled>Submit</button></div>
-      </form>
-    </section>
+        <p id="pendingEmail" hidden></p>
+        <form id="profileEmail" class="profile-field profile-details" hidden>
+          <label for="profileEmailAddress">New email</label>
+          <input id="profileEmailAddress" name="email" type="email" autocomplete="email" required>
+          <label for="profileEmailPassword">Enter your current password to change your email</label>
+          <div class="password-entry">
+            <input id="profileEmailPassword" name="current_password" type="password" autocomplete="current-password" required>
+            <button class="password-eye" type="button" data-password-toggle="profileEmailPassword" aria-label="Show current password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="password-eye-gap" d="m3 3 18 18" stroke="var(--profile-input-bg, white)" stroke-width="4.5"/><path class="password-eye-slash" d="m3 3 18 18"/></svg></button>
+          </div>
+          <div class="profile-actions"><button type="submit" disabled>Send confirmation email</button></div>
+        </form>
+      </section>
+    </div>
   </section>
 
   <section id="workspace" hidden>
@@ -256,6 +264,15 @@
     <section id="directory" class="sheet" hidden></section>
     <section id="optionManager" aria-labelledby="screen" hidden>
       <p id="optionPosition"></p>
+      <label id="optionDashboardPicker">Dashboard
+        <select id="optionDashboardSelect">
+          <option value="post">Officer</option>
+          <option value="driver">Driver</option>
+          <option value="patrol">Foot Patrol / Firewatch</option>
+          <option value="supervisor">Supervisor</option>
+          <option value="location">Post Locations</option>
+        </select>
+      </label>
       <nav id="optionTabs" aria-label="Option dashboards">
         <button type="button" data-dashboard="post"><img src="icons/post.png" alt="">Officer</button>
         <button type="button" data-dashboard="driver"><img src="icons/driver.png" alt="">Driver</button>
@@ -264,19 +281,22 @@
         <button type="button" data-dashboard="location"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22S4 14.7 4 10a8 8 0 1 1 16 0c0 4.7-8 12-8 12Zm3-12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>Post Locations</button>
       </nav>
       <div class="option-grid">
-        <section class="option-panel">
+        <section class="option-panel" id="optionListPanel">
           <div class="option-toolbar">
             <h3 id="optionListTitle"></h3>
             <button id="addOption" type="button">Add new</button>
           </div>
           <p id="optionScope" class="muted"></p>
           <input type="search" id="optionSearch" aria-label="Search options">
+          <div class="option-order-toolbar">
+            <button id="toggleOptionOrder" type="button" class="secondary" aria-controls="optionList" aria-pressed="false" hidden>Reorder options</button>
+            <p id="optionOrderStatus" role="status"></p>
+          </div>
           <div id="optionList"></div>
-          <p class="muted">Drag to reorder, or press Alt + Up or Down on a focused item.</p>
-          <p id="optionOrderStatus" role="status"></p>
         </section>
         <form id="optionEditor" class="option-panel">
-          <h3 id="optionEditorTitle"></h3>
+          <button type="button" id="backToOptions" class="secondary">← Back to options</button>
+          <h3 id="optionEditorTitle" tabindex="-1"></h3>
           <p id="optionDestination" class="muted"></p>
           <div class="option-name-row">
             <label><span id="optionName"></span><input name="label" maxlength="100" required></label>
@@ -284,7 +304,6 @@
           </div>
           <fieldset id="optionTypes" hidden>
             <legend id="optionTypeTitle"></legend>
-            <small>Choose one option.</small>
             <div id="optionTypeChoices"></div>
           </fieldset>
           <fieldset id="transportConfig" hidden>
@@ -309,9 +328,19 @@
     <span id="entryPosition" hidden></span>
     <form id="entry" hidden>
       <h3 id="formTitle"></h3>
-      <label><span id="titleLabel"></span><select name="title" required></select></label>
-      <label id="locationLabel"><span id="locationTitle">Location</span><select name="location"></select></label>
-      <label id="buildingLabel" hidden>Building Location<select name="building"></select></label>
+      <label class="entry-field">
+        <span class="entry-field-label"><span id="titleLabel"></span><span class="entry-required" aria-hidden="true">Required</span></span>
+        <select name="title" required></select>
+      </label>
+      <p id="activityEntryHelp" class="muted entry-help" hidden>Finish your current activity before starting another. You can still report for duty.</p>
+      <label id="locationLabel" class="entry-field">
+        <span class="entry-field-label"><span id="locationTitle">Location</span><span class="entry-required" aria-hidden="true">Required</span><span class="entry-field-status entry-optional-location">Optional</span></span>
+        <select name="location" data-placeholder="Select a location"></select>
+      </label>
+      <label id="buildingLabel" class="entry-field" hidden>
+        <span class="entry-field-label"><span>Building location</span><span class="entry-required" aria-hidden="true">Required</span></span>
+        <select name="building" data-placeholder="Select a building location"></select>
+      </label>
       <fieldset id="transportFields" hidden>
         <legend>Assistance</legend>
         <label><input type="checkbox" name="transportDriver"> Requires driver assistance</label>
@@ -324,56 +353,59 @@
           <label>Optional coverage message for Driver and Foot Patrol / Firewatch responders only<textarea name="coverNote" maxlength="1000"></textarea></label>
         </div>
       </fieldset>
-      <label id="transportExact" hidden>Exact building location<input name="exactBuilding" maxlength="80"></label>
-      <label>Details / Notes (optional)<textarea name="notes" maxlength="500"></textarea></label>
+      <label id="transportExact" class="entry-field" hidden>
+        <span class="entry-field-label"><span>Exact building location</span><span class="entry-required" aria-hidden="true">Required</span></span>
+        <input name="exactBuilding" maxlength="80">
+      </label>
+      <label class="entry-field">
+        <span class="entry-field-label"><span>Notes</span><span class="entry-field-status">Optional</span></span>
+        <textarea name="notes" maxlength="500" rows="3"></textarea>
+      </label>
       <div class="entry-actions">
         <button id="submitJob"></button>
       </div>
     </form>
-    <div id="activityFilters" class="toolbar activity-filters" hidden>
-      <details class="activity-filter">
-        <summary>
-          <span class="activity-filter-summary">
-            <span id="activityShiftBadge" class="activity-shift-badge"><span></span></span>
-            <span id="activityShiftTitle" class="activity-filter-title">SHIFT</span>
-          </span>
-        </summary>
-        <fieldset class="activity-shifts" aria-labelledby="activityShiftTitle">
+    <div id="activityFilters" class="activity-filters" hidden>
+      <fieldset class="activity-filter" aria-describedby="activityShiftHours">
+        <legend>Shift</legend>
+        <div class="activity-shifts">
           <span class="activity-shift" data-shift="morning">
             <input type="radio" id="activityShiftMorning" name="activityShift" value="morning" aria-label="1st shift, 6 AM to 2 PM">
-            <label for="activityShiftMorning">1ST</label>
+            <label for="activityShiftMorning">1st</label>
           </span>
           <span class="activity-shift" data-shift="afternoon">
             <input type="radio" id="activityShiftAfternoon" name="activityShift" value="afternoon" aria-label="2nd shift, 2 PM to 10 PM">
-            <label for="activityShiftAfternoon">2ND</label>
+            <label for="activityShiftAfternoon">2nd</label>
           </span>
           <span class="activity-shift" data-shift="overnight">
             <input type="radio" id="activityShiftOvernight" name="activityShift" value="overnight" aria-label="3rd shift, 10 PM to 6 AM the next day">
-            <label for="activityShiftOvernight">3RD</label>
+            <label for="activityShiftOvernight">3rd</label>
           </span>
           <span class="activity-shift" data-shift="day">
             <input type="radio" id="activityShiftAll" name="activityShift" value="day" aria-label="All shifts for the selected date">
-            <label for="activityShiftAll"><span>ALL</span></label>
+            <label for="activityShiftAll">All</label>
           </span>
-        </fieldset>
-      </details>
-      <details class="activity-filter">
-        <summary>
-          <span id="activityDateValue"></span>
-          <span id="activityDateTitle" class="activity-filter-title">DATE</span>
-        </summary>
-        <fieldset class="activity-date" aria-labelledby="activityDateTitle">
+        </div>
+        <p class="muted" id="activityShiftHours"></p>
+      </fieldset>
+      <fieldset class="activity-filter">
+        <legend>Date</legend>
+        <div class="activity-date">
           <button type="button" id="previousDate" class="secondary" aria-label="Previous date with records">‹</button>
           <input type="date" id="activityDate" aria-label="Activity date" required>
           <button type="button" id="nextDate" class="secondary" aria-label="Next available date">›</button>
-        </fieldset>
-      </details>
+        </div>
+      </fieldset>
     </div>
     <button type="button" id="exportExcel" class="secondary" hidden>Export to Excel</button>
     <div id="records"></div>
     <button type="button" id="moreDetails" hidden>View More Details</button>
     <section id="shiftRoster" hidden aria-label="Current shift staff">
-      <p id="rosterShift" class="muted"></p>
+      <div class="roster-overview">
+        <h2 id="rosterShiftName"></h2>
+        <p id="rosterShift" class="muted"></p>
+        <nav id="rosterShortcuts" aria-label="Jump to roster role" hidden></nav>
+      </div>
       <p id="rosterStatus" role="status"></p>
       <div id="rosterGroups"></div>
     </section>
@@ -393,37 +425,53 @@
     <section id="otherJobs" hidden></section>
   </section>
 </main>
-<button id="messengerLaunch" type="button" aria-label="Open messages" hidden>
-  <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
-    <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z M7 9h10M7 13h7"/>
-  </svg>
-</button>
-<section id="messenger" aria-label="Messages" hidden>
+<div id="quickActions" role="group" aria-label="Quick actions">
+  <aside id="drawer" hidden>
+    <button id="toggleTools" aria-label="Manager tools" aria-controls="managerNavigation" aria-expanded="false">Tools</button>
+    <nav id="managerNavigation" aria-label="Manager tools" inert>
+      <strong>Manager tools</strong>
+      <button id="accountsMenu">Manage Users Accounts</button>
+      <button id="rolesMenu">Manage Account Permissions</button>
+      <button id="manageOptions">Dashboard Configuration</button>
+      <button id="auditMenu">Audit log</button>
+    </nav>
+  </aside>
+  <button id="messengerLaunch" type="button" aria-label="Open messages" aria-controls="messenger" hidden>
+    <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+      <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z M7 9h10M7 13h7"/>
+    </svg>
+    <span class="messenger-launch-label" aria-hidden="true">Messages</span>
+  </button>
+</div>
+<section id="messenger" aria-labelledby="messengerHeading" hidden>
+  <h2 id="messengerHeading" class="messenger-visually-hidden">Messages</h2>
   <div id="messengerBar">
-    <button id="messengerBack" type="button" aria-label="Back">←</button>
+    <button id="messengerBack" type="button" aria-label="Back to messages">←</button>
     <strong id="messengerTitle">Messages</strong>
     <button id="messengerJobLink" type="button" hidden></button>
     <button id="messengerNew" type="button" aria-label="New direct message">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H4v16h16v-8M9 15l1-4L19 2l3 3-9 9Z"/></svg>
     </button>
-    <button id="messengerMinimize" type="button" aria-label="Minimize messages">⌄</button>
+    <button id="messengerMinimize" type="button" aria-label="Minimize messages">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"/></svg>
+    </button>
   </div>
-  <div id="messengerFilters"><strong>Show:</strong> <label><input id="messengerJobs" type="checkbox" checked> Jobs</label></div>
+  <div id="messengerFilters"><label><input id="messengerJobs" type="checkbox" checked> Include job conversations</label></div>
   <p id="messengerParticipants" hidden></p>
   <label id="messengerSearchLabel" hidden>Find staff<input id="messengerSearch" type="search" placeholder="First name, last name or nickname"></label>
-  <div id="messengerContent"></div>
+  <div id="messengerContent" tabindex="0" role="region" aria-label="Conversations"></div>
   <p id="messengerStatus" role="status"></p>
   <form id="messengerCompose" hidden>
     <button id="messengerPlus" type="button" aria-label="Attach a file" hidden>＋</button>
     <input id="messengerFile" type="file" hidden>
-    <input id="messengerText" aria-label="Message" placeholder="Message" maxlength="1200">
+    <input id="messengerText" aria-label="Message" placeholder="Message" enterkeyhint="send" maxlength="1200">
     <button>Send</button>
   </form>
 </section>
 <dialog id="reportDutyDialog" class="access-dialog" aria-labelledby="reportDutyTitle" aria-describedby="reportDutyMessage">
   <h2 id="reportDutyTitle">Report for Duty</h2>
   <p id="reportDutyMessage"></p>
-  <form method="dialog" class="entry-actions">
+  <form method="dialog" class="job-dialog-actions">
     <button value="confirm">Report for Duty</button>
     <button value="cancel" class="secondary" autofocus>Cancel</button>
   </form>
@@ -461,17 +509,20 @@
 </dialog>
 <dialog class="access-dialog" id="reviewAccountDialog" aria-labelledby="reviewAccountTitle">
   <h2 id="reviewAccountTitle">Review account request</h2>
-  <p><strong id="reviewAccountName"></strong><br><span class="muted" id="reviewAccountEmail"></span></p>
-  <p>Requested roles <strong id="reviewRequestedRoles"></strong></p>
+  <div class="review-account-identity">
+    <strong id="reviewAccountName"></strong>
+    <span class="muted" id="reviewAccountEmail"></span>
+    <p><span class="muted">Requested roles</span> <strong id="reviewRequestedRoles"></strong></p>
+  </div>
   <form id="reviewAccountForm">
     <fieldset aria-describedby="assignRoleHelp">
       <legend>Assign roles</legend>
-      <p class="muted" id="assignRoleHelp">Supervisor includes Officer, Driver, and Foot Patrol / Firewatch access. To assign those roles individually, clear Supervisor first.</p>
+      <p class="muted" id="assignRoleHelp">Supervisor includes the other listed roles. Clear it to assign them individually.</p>
       <div class="access-roles">
-        <label><input type="checkbox" name="assignedRole" value="driver"> Driver</label>
-        <label><input type="checkbox" name="assignedRole" value="patrol"> Foot Patrol / Firewatch</label>
-        <label><input type="checkbox" name="assignedRole" value="post"> Officer</label>
-        <label><input type="checkbox" name="assignedRole" value="supervisor"> Supervisor</label>
+        <label><input type="checkbox" name="assignedRole" value="driver"><span>Driver</span></label>
+        <label><input type="checkbox" name="assignedRole" value="patrol"><span>Foot Patrol / Firewatch</span></label>
+        <label><input type="checkbox" name="assignedRole" value="post"><span>Officer</span></label>
+        <label><input type="checkbox" name="assignedRole" value="supervisor"><span>Supervisor</span></label>
       </div>
     </fieldset>
     <p id="reviewAccountStatus" role="status" hidden></p>
@@ -495,53 +546,59 @@
 <dialog id="actionDialog" aria-labelledby="dialogTitle">
   <form id="dialogForm">
     <h2 id="dialogTitle"></h2>
+    <p id="dialogContext" class="muted job-dialog-context" hidden></p>
     <div id="commentFields" hidden>
-      <label><span id="commentLabel">Comment</span><textarea id="commentBody" maxlength="1000" rows="3"></textarea></label>
-      <label id="commentVisibilityLabel" hidden>Comment visibility<select id="commentVisibility">
-        <option value="public">Public · Job participants and supervisory staff</option>
-        <option value="private">Private · Supervisors and admins only</option>
+      <label>Comment <span class="job-dialog-optional">Optional</span><textarea id="commentBody" maxlength="1000" rows="3"></textarea></label>
+      <label id="commentVisibilityLabel" hidden>Visible to<select id="commentVisibility">
+        <option value="public">Participants and managers</option>
+        <option value="private">Supervisors and admins only</option>
       </select></label>
     </div>
     <p id="dialogError" role="alert"></p>
-    <div class="entry-actions"><button type="button" class="secondary" id="dialogCancel" autofocus>Close</button><button id="dialogSubmit"></button></div>
+    <div class="job-dialog-actions">
+      <button type="submit" id="dialogSubmit"></button>
+      <button type="button" class="secondary" id="dialogCancel" autofocus>Cancel</button>
+    </div>
   </form>
 </dialog>
-<dialog id="assistanceDialog" aria-labelledby="assistanceTitle">
+<dialog id="assistanceDialog" aria-labelledby="assistanceTitle" aria-describedby="assistanceJob">
   <form id="assistanceForm">
-    <h2 id="assistanceTitle">Request Driver Assistance</h2>
-    <div id="assistanceQuestion">
-      <p>Would you like to leave a message for the driver?</p>
-      <div class="editor-buttons">
-        <button type="button" id="assistanceYes">Yes</button>
-        <button type="button" id="assistanceNo" class="secondary">No</button>
-      </div>
-    </div>
-    <div id="assistanceDraft" hidden>
-      <label>Message for the driver<textarea id="assistanceMessage" maxlength="1000" rows="3"></textarea></label>
-      <button id="sendAssistance" type="submit">Send request</button>
-    </div>
+    <h2 id="assistanceTitle">Request driver assistance</h2>
+    <p id="assistanceJob" class="muted job-dialog-context"></p>
+    <label>Message for the driver <span class="job-dialog-optional">Optional</span>
+      <textarea id="assistanceMessage" maxlength="1000" rows="3"></textarea>
+    </label>
     <p id="assistanceError" role="alert"></p>
-    <button type="button" id="cancelAssistance" class="secondary">Cancel</button>
+    <div class="job-dialog-actions">
+      <button id="sendAssistance" type="submit">Send request</button>
+      <button type="button" id="cancelAssistance" class="secondary" autofocus>Cancel</button>
+    </div>
   </form>
 </dialog>
 <dialog id="communicationDialog" aria-labelledby="communicationTitle">
   <div class="communication-header">
-    <h2 id="communicationTitle"></h2>
+    <div>
+      <p class="muted communication-label">Job conversation</p>
+      <h2 id="communicationTitle"></h2>
+    </div>
     <button type="button" class="secondary" id="closeCommunication" autofocus>Close</button>
   </div>
-  <div id="messageList" role="log" aria-label="Job conversation" tabindex="0"></div>
-  <div id="transportConversationNotes"></div>
+  <div id="communicationHistory" role="region" aria-label="Conversation history" tabindex="0">
+    <section id="transportConversationNotes" aria-label="Transport notes" hidden></section>
+    <div id="messageList" role="log" aria-label="Job messages"></div>
+  </div>
+  <p id="communicationReadOnly" class="muted" hidden>Messages are read-only after a job is finished.</p>
+  <p id="communicationError" role="alert"></p>
   <form id="messageForm" hidden>
     <label>Message<textarea name="message" maxlength="1000" rows="2" required></textarea></label>
     <div class="editor-buttons">
-      <label>Visibility<select name="visibility">
-        <option value="public">Public · Job participants and supervisory staff</option>
-        <option value="private">Private · Supervisors and admins only</option>
+      <label>Visible to<select name="visibility">
+        <option value="public">Participants and managers</option>
+        <option value="private">Supervisors and admins only</option>
       </select></label>
-      <button>Send</button>
+      <button id="sendJobMessage">Send</button>
     </div>
   </form>
-  <p id="communicationError" role="alert"></p>
 </dialog>
 <script type="module" src="app.js"></script>
 </html>

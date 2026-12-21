@@ -16,7 +16,7 @@ const { title, location, building, notes } = Object.fromEntries(
 );
 const officerLocationDialog = get('officerLocationDialog');
 const reportDutyDialog = get('reportDutyDialog');
-// Job names are stored in PostgreSQL, which cannot contain a null character.
+// A local option value that cannot collide with job names stored in PostgreSQL.
 const dutyAction = '\u0000report-for-duty';
 let staffHasActivity = false;
 let officerLocation;
@@ -35,6 +35,7 @@ const time = value => value ? new Date(value).toLocaleTimeString('en-US',
   {hour: 'numeric', minute: '2-digit', second: '2-digit'}).replace(/\s/g, '') : '—';
 const shifts = {morning: [6, 14], afternoon: [14, 22], overnight: [22, 30], day: [0, 24]};
 const activityDateFormat = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium'});
+const shiftTimeFormat = new Intl.DateTimeFormat(undefined, {hour: 'numeric', minute: '2-digit'});
 const activityPageSize = 30;
 const jobColumns = '*,requester_profile,driver_profile';
 const jobListColumns = jobColumns + ',unread_job_messages,driver_assistance_note,transport_job_notes';
@@ -76,12 +77,13 @@ function selectActivity(selection) {
   activitySelection = selection;
   pendingActivityDate = undefined;
   get('activityDate').value = selection.date;
-  get('activityDateValue').textContent = activityDateFormat.format(dateAt(selection.date));
   const shift = get('activityFilters').querySelector(`[name="activityShift"][value="${selection.shift}"]`);
   shift.checked = true;
-  const badge = get('activityShiftBadge');
-  badge.dataset.shift = selection.shift;
-  badge.firstElementChild.textContent = shift.labels[0].textContent;
+  const [start, end] = shifts[selection.shift].map(hour => dateAt(selection.date, hour));
+  get('activityShiftHours').textContent = selection.shift === 'day' ? 'Midnight to midnight'
+    : selection.shift === 'overnight'
+      ? shiftTimeFormat.format(start) + ' – ' + shiftTimeFormat.format(end) + ' next day'
+      : shiftTimeFormat.formatRange(start, end);
   get('previousDate').disabled = get('nextDate').disabled = true;
   expandedJobs.clear();
   page = 0;
@@ -102,6 +104,54 @@ let recoveryAuth;
 let waitingForApproval = false;
 const accountMenu = get('accountMenu');
 const menuButton = accountMenu.querySelector('summary');
+function setupWorkspaceKeyboard() {
+  const viewport = window.visualViewport;
+  if (!viewport) return;
+  const workspace = document.querySelector('main');
+  const header = workspace.querySelector('header');
+  const compact = matchMedia('(max-width: 780px)');
+  const editable = 'textarea, input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="password"], [type="tel"], [type="url"], [type="number"])';
+  let frame;
+
+  function fitWorkspace() {
+    frame = undefined;
+    const field = document.activeElement;
+    const keyboardOpen = compact.matches && profile && workspace.contains(field) && field?.matches(editable) &&
+      Math.abs(viewport.scale - 1) < .01 && window.innerHeight - viewport.height > 100;
+    document.body.toggleAttribute('data-workspace-keyboard', Boolean(keyboardOpen));
+    if (!keyboardOpen) {
+      document.body.style.removeProperty('--workspace-visible-height');
+      document.body.style.removeProperty('--workspace-viewport-top');
+      return;
+    }
+    document.body.style.setProperty('--workspace-visible-height', viewport.height + 'px');
+    document.body.style.setProperty('--workspace-viewport-top', viewport.offsetTop + 'px');
+    const visibleTop = Math.max(viewport.offsetTop, header.getBoundingClientRect().bottom);
+    const visibleBottom = viewport.offsetTop + viewport.height;
+    const bounds = field.getBoundingClientRect();
+    if (bounds.top < visibleTop || bounds.bottom > visibleBottom) {
+      field.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    }
+    const submit = field.form?.querySelector('button[type="submit"], button:not([type])');
+    if (submit?.getClientRects().length) {
+      const fieldTop = field.getBoundingClientRect().top;
+      const submitBottom = submit.getBoundingClientRect().bottom;
+      const overflow = submitBottom - visibleBottom + 8;
+      if (overflow > 0 && fieldTop - overflow >= visibleTop + 8) workspace.scrollBy(0, overflow);
+    }
+  }
+
+  function scheduleFit() {
+    if (frame === undefined) frame = requestAnimationFrame(fitWorkspace);
+  }
+  viewport.addEventListener('resize', scheduleFit);
+  viewport.addEventListener('scroll', scheduleFit);
+  compact.addEventListener('change', scheduleFit);
+  workspace.addEventListener('focusin', scheduleFit);
+  workspace.addEventListener('focusout', scheduleFit);
+}
+
+setupWorkspaceKeyboard();
 const optionManager = get('optionManager');
 const editor = get('optionEditor');
 const exportButton = get('exportExcel');
@@ -133,7 +183,7 @@ function node(tag, text, className) {
 
 function options(select, values) {
   const previous = select.value;
-  select.replaceChildren(new Option('Choose…', ''), ...values.map(value => new Option(value)));
+  select.replaceChildren(new Option(select.dataset.placeholder || 'Choose…', ''), ...values.map(value => new Option(value)));
   if (values.includes(previous)) select.value = previous;
 }
 
@@ -173,6 +223,7 @@ function syncTransportNotes() {
 function syncEntryOptions() {
   const choices = viewRole === 'post' ? choicesFor('service') : entryActions();
   const wasReporting = title.value === dutyAction;
+  title.dataset.placeholder = viewRole === 'post' ? 'Select a service' : 'Select an action';
   options(title, choices.map(option => option.label));
   if (viewRole === 'post' || mobile(viewRole)) {
     title.options[0].after(new Option('Report for Duty', dutyAction));
@@ -192,17 +243,21 @@ function syncEntryOptions() {
 
 function syncStaffEntryMode() {
   const staff = viewRole === 'post' || mobile(viewRole);
-  if (!staff) {
-    notes.closest('label').hidden = false;
-    return;
+  const activityInProgress = mobile(viewRole) && staffHasActivity;
+  const help = get('activityEntryHelp');
+  help.hidden = !activityInProgress;
+  if (activityInProgress) title.setAttribute('aria-describedby', help.id);
+  else title.removeAttribute('aria-describedby');
+  if (staff) {
+    for (const option of title.options) {
+      option.disabled = activityInProgress && option.value !== '' && option.value !== dutyAction;
+    }
+    if (title.selectedOptions[0]?.disabled) title.value = '';
   }
-  for (const option of title.options) {
-    option.disabled = staffHasActivity && option.value !== '' && option.value !== dutyAction;
-  }
-  if (title.selectedOptions[0]?.disabled) title.value = '';
-  const reporting = title.value === dutyAction;
+  const reporting = staff && title.value === dutyAction;
   notes.closest('label').hidden = reporting;
-  get('submitJob').textContent = reporting ? 'Report for Duty' : viewRole === 'post' ? 'Send request' : 'Start activity';
+  if (staff) get('submitJob').textContent = reporting ? 'Report for Duty'
+    : viewRole === 'post' ? 'Send request' : 'Start activity';
 }
 
 function officerLocationStorageKey() {
@@ -301,6 +356,8 @@ function syncOptionDestination() {
     : 'Choose who can perform this action to see where it will appear.';
 }
 
+let reorderingOptions = false;
+
 function drawOptionList() {
   const list = get('optionList');
   const search = get('optionSearch').value.trim().toLowerCase();
@@ -309,8 +366,36 @@ function drawOptionList() {
   const visibleChoices = choices.filter(option => option.label.toLowerCase().includes(search));
   const visibleIds = visibleChoices.map(option => option.id);
   let draggedId;
+  const orderToggle = get('toggleOptionOrder');
+  orderToggle.hidden = !reorderingOptions && choices.length < 2;
+  get('addOption').disabled = reorderingOptions;
+  orderToggle.setAttribute('aria-pressed', String(reorderingOptions));
+  orderToggle.textContent = reorderingOptions ? 'Done reordering' : 'Reorder options';
   get('optionListTitle').textContent = optionDashboards[optionDashboard].list + ' (' + choices.length + ')';
   for (const [index, option] of visibleChoices.entries()) {
+    const label = {shared:'Shared', driver:'Driver only', patrol:'Foot only'}[option.eligibility]
+      || classificationLabels[option.classification];
+    const badge = label ? node('span', label, 'option-badge ' + (option.eligibility || option.classification)) : null;
+    if (reorderingOptions) {
+      const row = node('div', '', 'option-order-row');
+      row.dataset.optionId = option.id;
+      const name = node('div', '', 'option-order-name');
+      name.append(node('span', option.label));
+      if (badge) name.append(badge);
+      const controls = node('div', '', 'option-order-controls');
+      for (const [direction, symbol, offset] of [['up', '↑', -1], ['down', '↓', 2]]) {
+        const arrow = node('button', symbol, 'secondary');
+        arrow.type = 'button';
+        arrow.dataset.move = direction;
+        arrow.setAttribute('aria-label', 'Move ' + option.label + ' ' + direction);
+        arrow.disabled = direction === 'up' ? index === 0 : index === visibleIds.length - 1;
+        arrow.onclick = () => saveOptionOrder(visibleIds, option.id, index + offset, direction);
+        controls.append(arrow);
+      }
+      row.append(name, controls);
+      list.append(row);
+      continue;
+    }
     const button = node('button', option.label, 'option-row');
     button.type = 'button';
     button.dataset.optionId = option.id;
@@ -351,16 +436,14 @@ function drawOptionList() {
         event.key === 'ArrowUp' ? Math.max(0, index - 1) : index + 2);
     };
     button.setAttribute('aria-pressed', String(option.id === editingOption?.id));
-    const label = {shared:'Shared', driver:'Driver only', patrol:'Foot only'}[option.eligibility]
-      || classificationLabels[option.classification];
-    if (label) button.append(node('span', label, 'option-badge ' + (option.eligibility || option.classification)));
+    if (badge) button.append(badge);
     button.onclick = () => openOptionEditor(option);
     list.append(button);
   }
   if (!list.children.length) list.append(node('p', 'No matching options.', 'muted'));
 }
 
-async function saveOptionOrder(visibleIds, movedId, target) {
+async function saveOptionOrder(visibleIds, movedId, target, direction) {
   if (busy || !elevated() || screen !== 'options' || catalogState !== 'shared') return;
   const source = visibleIds.indexOf(movedId);
   const destination = Math.min(target, visibleIds.length) - Number(source < target);
@@ -390,7 +473,11 @@ async function saveOptionOrder(visibleIds, movedId, target) {
     optionManager.inert = false;
     busy = false;
     if (screen === 'options' && dashboard === optionDashboard) {
-      get('optionList').querySelector(`[data-option-id="${movedId}"]`)?.focus();
+      const moved = get('optionList').querySelector(`[data-option-id="${movedId}"]`);
+      const focus = direction
+        ? moved?.querySelector(`[data-move="${direction}"]:enabled`) || moved?.querySelector('[data-move]:enabled') || get('toggleOptionOrder')
+        : moved;
+      focus?.focus();
     }
   }
 }
@@ -439,15 +526,36 @@ function editOption(option = null) {
   drawOptionList();
 }
 
+const compactOptions = matchMedia('(max-width: 780px)');
+let optionEditorSource;
+
 function openOptionEditor(option = null) {
   if (busy) return;
+  optionEditorSource = option?.id;
   editOption(option);
-  if (matchMedia('(max-width: 780px)').matches) editor.scrollIntoView({block:'start'});
-  if (!option) fields.label.focus({preventScroll:true});
+  optionManager.dataset.editorOpen = 'true';
+  if (compactOptions.matches) {
+    editor.scrollIntoView({block: 'start'});
+    get('optionEditorTitle').focus({preventScroll: true});
+  } else if (!option) {
+    fields.label.focus({preventScroll: true});
+  }
+}
+
+function backToOptions() {
+  if (busy) return;
+  delete optionManager.dataset.editorOpen;
+  const row = get('optionList').querySelector(`[data-option-id="${optionEditorSource}"]`);
+  const target = row || get('addOption');
+  target.focus({preventScroll: true});
+  target.scrollIntoView({block: 'nearest'});
 }
 
 function showOptionDashboard(dashboard) {
   optionDashboard = dashboard;
+  reorderingOptions = false;
+  delete optionManager.dataset.editorOpen;
+  get('optionDashboardSelect').value = dashboard;
   get('optionOrderStatus').textContent = '';
   for (const button of get('optionTabs').querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.dashboard === dashboard));
@@ -476,7 +584,9 @@ const patrolProfilePicker = get('patrolProfilePicker');
 const patrolBuildingLink = get('patrolBuildingLink');
 const patrolProfileBuildings = get('patrolProfileBuildings');
 const patrolProfileStatus = get('patrolProfileStatus');
+const patrolBuildingSearch = get('patrolBuildingSearch');
 let patrolPickerVisit;
+let patrolPickerTrigger;
 let patrolPreviewPostId;
 
 function loadJobOptions() {
@@ -512,18 +622,43 @@ function renderPatrolPost(access) {
 
 function setPatrolPickerOpen(open) {
   patrolPickerVisit = open ? Symbol() : undefined;
+  if (!open) patrolPickerTrigger = undefined;
   patrolProfilePicker.hidden = !open;
   for (const trigger of document.querySelectorAll('[aria-controls="patrolProfilePicker"]')) {
     trigger.setAttribute('aria-expanded', String(open));
   }
 }
 
+function closePatrolPickerAndRestoreFocus() {
+  const profiles = get('profiles');
+  const trigger = patrolPickerTrigger?.isConnected && !profiles.contains(patrolPickerTrigger)
+    ? patrolPickerTrigger
+    : profiles.open ? profiles.querySelector('[data-role="patrol"]') : profiles.querySelector('summary');
+  setPatrolPickerOpen(false);
+  trigger?.focus();
+}
+
+function filterPatrolBuildings() {
+  const search = patrolBuildingSearch.value.trim().toLocaleLowerCase();
+  let matches = 0;
+  for (const button of patrolProfileBuildings.children) {
+    button.hidden = !button.dataset.search.includes(search);
+    if (!button.hidden) matches++;
+  }
+  get('patrolBuildingSearchEmpty').hidden = matches > 0 || !search;
+}
+
 async function openPatrolProfilePicker(trigger) {
   if (!profile?.roles.includes('patrol') || !patrolProfilePicker.hidden) return;
   setPatrolPickerOpen(true);
+  patrolPickerTrigger = trigger;
   const visit = patrolPickerVisit;
   patrolProfileBuildings.replaceChildren();
+  patrolBuildingSearch.value = '';
+  get('patrolBuildingSearchLabel').hidden = true;
+  get('patrolBuildingSearchEmpty').hidden = true;
   patrolProfileStatus.textContent = 'Loading buildings…';
+  if (matchMedia('(max-width: 600px)').matches) get('closePatrolProfilePicker').focus();
   try {
     const [available, controls] = await Promise.all([
       loadJobOptions(), elevated() ? client.rpc('operator_controls_enabled') : {data: true}
@@ -535,10 +670,16 @@ async function openPatrolProfilePicker(trigger) {
     for (const post of posts) {
       const button = node('button');
       button.type = 'button';
-      button.append(node('span', String(post.building_number), 'patrol-building-number'), post.label);
+      button.dataset.search = (post.building_number + ' ' + post.label).toLocaleLowerCase();
+      button.append(node('span', String(post.building_number), 'patrol-building-number'), node('span', post.label));
+      if (viewRole === 'patrol' && patrolBuildingLink.dataset.buildingNumber === String(post.building_number)) {
+        button.setAttribute('aria-current', 'true');
+        button.append(node('span', 'Current', 'patrol-building-current'));
+      }
       button.onclick = () => selectPatrolBuilding(post.id, controls.data !== true, visit, button);
       patrolProfileBuildings.append(button);
     }
+    get('patrolBuildingSearchLabel').hidden = posts.length < 5;
     if (document.activeElement === trigger) patrolProfileBuildings.querySelector('button')?.focus();
   } catch {
     if (patrolPickerVisit === visit) patrolProfileStatus.textContent = 'Could not load patrol buildings. Close the picker and try again.';
@@ -549,7 +690,6 @@ async function selectPatrolBuilding(postId, preview, visit, button) {
   if (busy || patrolPickerVisit !== visit) return;
   const enterPatrol = async () => {
     if (patrolPickerVisit !== visit) return;
-    setPatrolPickerOpen(false);
     closeMenus();
     if (viewRole === 'patrol') await refresh();
     else await showView('patrol');
@@ -570,12 +710,71 @@ async function selectPatrolBuilding(postId, preview, visit, button) {
   }
 }
 
+function queueHeading() {
+  const heading = node('h3', viewRole === 'post' ? 'Your requests' : 'Request queue');
+  heading.tabIndex = -1;
+  return heading;
+}
+
+function showQueueNotice(state) {
+  const records = get('records');
+  const existing = records.querySelector('.queue-notice');
+  if (existing?.dataset.state === state) return;
+  existing?.remove();
+  const notice = node('div', '', 'queue-notice');
+  notice.dataset.state = state;
+  const message = node('p', {
+    loading: 'Loading requests…',
+    error: 'Could not load requests.',
+    stale: 'Could not refresh requests. Showing the last loaded queue.'
+  }[state]);
+  message.setAttribute('role', 'status');
+  notice.append(message);
+  const heading = records.querySelector('h3');
+  if (state !== 'loading') {
+    const retry = node('button', 'Retry', 'secondary');
+    retry.type = 'button';
+    retry.onclick = async () => {
+      retry.disabled = true;
+      heading.focus({preventScroll: true});
+      try {
+        await refresh();
+      } finally {
+        retry.disabled = false;
+      }
+    };
+    notice.append(retry);
+  }
+  heading.after(notice);
+}
+
+function queueEmpty(needsBuilding) {
+  if (!needsBuilding) return node('p', viewRole === 'post' ? 'You have no open requests.' : 'No requests are waiting.', 'empty-state');
+  const card = node('div', '', 'empty-state queue-empty-building');
+  const choose = node('button', 'Choose building', 'secondary');
+  choose.type = 'button';
+  choose.setAttribute('aria-controls', 'patrolProfilePicker');
+  choose.setAttribute('aria-expanded', 'false');
+  choose.onclick = () => openPatrolProfilePicker(choose);
+  card.append(node('p', 'Choose a patrol building to see its requests.'), choose);
+  return card;
+}
+
+function markAccountMenuScreen(currentScreen) {
+  for (const [screenName, id] of [['recent', 'recentMenu'], ['roster', 'openShiftRoster'], ['profile', 'manageProfile']]) {
+    const button = get(id);
+    if (screenName === currentScreen) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+}
+
 async function showView(role, nextScreen = role === 'operations' ? 'glance' : role, selection = currentSelection(), job) {
   closeProfileSettings();
   patrolBuildingLink.hidden = role !== 'patrol';
   const keepEntry = role === viewRole && (nextScreen === 'recent' || screen === 'recent');
   viewRole = role;
   screen = nextScreen;
+  markAccountMenuScreen(screen);
   ++generation;
   previousRows = '';
   page = 0;
@@ -598,12 +797,16 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   get('otherJobs').hidden = true;
   get('otherJobs').replaceChildren();
   get('records').replaceChildren();
+  if (!operator && screen === role) {
+    get('records').append(queueHeading());
+    showQueueNotice('loading');
+  }
   optionManager.hidden = screen !== 'options';
   get('moreDetails').hidden = screen !== 'glance';
   get('openShiftRoster').hidden = !elevated();
   get('shiftRoster').hidden = screen !== 'roster';
+  if (screen === 'roster') delete get('rosterShift').dataset.start;
   get('activityFilters').hidden = screen !== 'glance' && screen !== 'details';
-  for (const filter of get('activityFilters').querySelectorAll('details[open]')) filter.open = false;
   if (!get('activityFilters').hidden) {
     get('activityDate').max = dateKey(new Date());
     selectActivity(selection);
@@ -640,9 +843,9 @@ function officerWorkLocation() {
 }
 
 async function reportForDuty() {
-  if (!canWork() || busy || reportDutyDialog.open) return;
-  const person = profile;
   const role = viewRole;
+  if (screen !== role || !canWork() || busy || reportDutyDialog.open || officerLocationDialog.open) return;
+  const person = profile;
   const post = officerWorkLocation();
   const buildingLocation = role === 'post' ? building.value : '';
   const patrolNumber = patrolBuildingLink.dataset.buildingNumber;
@@ -651,11 +854,12 @@ async function reportForDuty() {
     (post ? building : location).focus();
     return;
   }
-  const assignment = role === 'post' ? `an Officer at ${post.label}`
-    : role === 'patrol' ? `Foot Patrol / Firewatch in Building ${patrolNumber}`
-    : 'a Driver';
-  get('reportDutyMessage').textContent =
-    'This does not create a job. It tells your supervisor you are on shift and ready to work as ' + assignment + '.';
+  if (role === 'patrol' && !patrolNumber) return;
+  const assignment = role === 'post' ? 'an officer at ' + where({location: post.label, building: buildingLocation})
+    : role === 'patrol' ? 'Foot Patrol / Firewatch in Building ' + patrolNumber
+    : 'a driver';
+  say('');
+  get('reportDutyMessage').textContent = 'Check in to the current shift as ' + assignment + '.';
   reportDutyDialog.returnValue = '';
   const choice = await new Promise(resolve => {
     reportDutyDialog.addEventListener('close', () => resolve(reportDutyDialog.returnValue), {once: true});
@@ -675,6 +879,24 @@ async function reportForDuty() {
   }
 }
 
+const rosterDateTimeFormat = new Intl.DateTimeFormat(undefined, {
+  month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+});
+
+function rosterMembers(staff, showPost) {
+  const list = node('ul');
+  for (const person of staff) {
+    const row = node('li');
+    const identity = node('div', '', 'roster-identity');
+    identity.append(node('strong', person.name));
+    if (person.overtime) identity.append(node('span', 'Possible overtime', 'roster-overtime'));
+    row.append(identity);
+    if (showPost && person.post) row.append(node('span', person.post, 'roster-post'));
+    list.append(row);
+  }
+  return list;
+}
+
 async function refreshShiftRoster(current) {
   const {date, shift} = currentSelection();
   const [startHour, endHour] = shifts[shift];
@@ -683,12 +905,20 @@ async function refreshShiftRoster(current) {
   const prior = currentSelection(new Date(start.getTime() - 1));
   const status = get('rosterStatus');
   const groups = get('rosterGroups');
-  const timeLabel = new Intl.DateTimeFormat(undefined, {hour: 'numeric', minute: '2-digit'});
+  const shortcuts = get('rosterShortcuts');
   const shiftLabel = get('rosterShift');
-  if (shiftLabel.dataset.start !== start.toISOString()) {
-    shiftLabel.dataset.start = start.toISOString();
-    shiftLabel.textContent = activityDateFormat.format(start) + ' · ' + timeLabel.format(start) + '–' + timeLabel.format(end);
+  const startKey = start.toISOString();
+  if (shiftLabel.dataset.start !== startKey) {
+    shiftLabel.dataset.start = startKey;
+    get('rosterShiftName').textContent = {
+      morning: 'Morning shift', afternoon: 'Afternoon shift', overnight: 'Overnight shift'
+    }[shift];
+    shiftLabel.textContent = shift === 'overnight'
+      ? rosterDateTimeFormat.format(start) + ' – ' + rosterDateTimeFormat.format(end)
+      : activityDateFormat.format(start) + ' · ' + shiftTimeFormat.formatRange(start, end);
     groups.replaceChildren();
+    groups.setAttribute('aria-busy', 'true');
+    shortcuts.hidden = true;
     status.textContent = 'Loading shift roster…';
   }
   const {data, error} = await client.rpc('current_shift_roster', {
@@ -696,30 +926,60 @@ async function refreshShiftRoster(current) {
     p_end: end.toISOString()
   });
   if (generation !== current || screen !== 'roster') return;
+  groups.removeAttribute('aria-busy');
   if (error) {
-    groups.replaceChildren();
-    status.textContent = 'Could not load the shift roster. Retrying…';
+    status.textContent = groups.childElementCount
+      ? 'Could not refresh. Showing the last loaded roster.'
+      : 'Could not load the shift roster. Retrying…';
     return;
   }
   status.textContent = '';
+  const snapshot = JSON.stringify([startKey, data]);
+  if (snapshot === previousRows && groups.childElementCount) return;
+  previousRows = snapshot;
+  const focusedId = get('shiftRoster').contains(document.activeElement) && document.activeElement.id;
   groups.replaceChildren();
-  for (const [role, label] of [['driver', 'Drivers'], ['patrol', 'Foot Patrol / Firewatch'], ['post', 'Officers by post']]) {
+  shortcuts.replaceChildren();
+  for (const [role, label, shortLabel] of [
+    ['driver', 'Drivers', 'Drivers'], ['patrol', 'Foot Patrol / Firewatch', 'Patrol'], ['post', 'Officers by post', 'Officers']
+  ]) {
     const section = node('section', '', 'roster-group');
-    section.append(node('h2', label));
+    const heading = node('h2', label);
+    heading.id = 'roster-heading-' + role;
+    heading.tabIndex = -1;
+    section.setAttribute('aria-labelledby', heading.id);
+    section.append(heading);
     const staff = data.filter(person => person.role === role);
-    if (staff.length) {
-      const list = node('ul');
+    const shortcut = node('button', '', 'secondary');
+    shortcut.type = 'button';
+    shortcut.id = 'roster-jump-' + role;
+    shortcut.append(node('strong', String(staff.length)), node('span', shortLabel));
+    shortcut.onclick = () => {
+      heading.scrollIntoView({block: 'start'});
+      heading.focus({preventScroll: true});
+    };
+    shortcuts.append(shortcut);
+    if (!staff.length) {
+      section.append(node('p', 'Nobody listed for this shift.', 'muted'));
+    } else if (role === 'post') {
+      const byPost = new Map();
       for (const person of staff) {
-        const row = node('li');
-        row.append(node('strong', person.name));
-        if (person.overtime) row.append(node('span', ' (possible overtime)', 'roster-overtime'));
-        if (person.post) row.append(node('span', person.post, 'roster-post'));
-        list.append(row);
+        const post = person.post || 'No post listed';
+        if (!byPost.has(post)) byPost.set(post, []);
+        byPost.get(post).push(person);
       }
-      section.append(list);
-    } else section.append(node('p', 'Nobody listed for this shift.', 'muted'));
+      for (const [post, people] of byPost) {
+        const assignment = node('div', '', 'roster-assignment');
+        assignment.append(node('h3', post), rosterMembers(people, false));
+        section.append(assignment);
+      }
+    } else {
+      section.append(rosterMembers(staff, true));
+    }
     groups.append(section);
   }
+  shortcuts.hidden = false;
+  if (focusedId) get(focusedId)?.focus({preventScroll: true});
 }
 
 function badge(job, label = job.status) {
@@ -771,19 +1031,21 @@ function timeButton(label, timestamp) {
   return informationButton(time(timestamp), label, format(timestamp));
 }
 
-function jobTimes(job) {
-  const line = node('p', '', 'muted job-times');
-  line.append('Requested ', timeButton('Requested', job.created_at));
-  if (job.claimed_at) line.append(' · Claimed ', timeButton('Claimed', job.claimed_at));
-  return line;
-}
+const jobStartLabel = job => job.kind === 'request' ? 'Requested' : 'Started';
 
-function details(job) {
-  const el = node('details');
-  el.append(node('summary', 'Details'), node('small', 'Requested ' + format(job.created_at)));
-  if (job.claimed_at) el.append(node('small', 'Claimed ' + format(job.claimed_at)));
-  if (job.completed_at) el.append(node('small', 'Finished ' + format(job.completed_at)));
-  return el;
+function jobTimes(job, showFinished = true) {
+  const line = node('p', '', 'muted job-times');
+  const entries = [[jobStartLabel(job), job.created_at]];
+  if (job.claimed_at && (job.kind === 'request' || Date.parse(job.claimed_at) !== Date.parse(job.created_at))) {
+    entries.push(['Claimed', job.claimed_at]);
+  }
+  if (showFinished && job.completed_at) entries.push(['Finished', job.completed_at]);
+  for (const [label, timestamp] of entries) {
+    const entry = node('span', label + ' ');
+    entry.append(timeButton(label, timestamp));
+    line.append(entry);
+  }
+  return line;
 }
 
 function updateJobTimers() {
@@ -805,9 +1067,17 @@ commentBody.addEventListener('input', () => {
   commentVisibilityLabel.hidden = !commentBody.value.trim();
 });
 
-function setupDialog(title, action) {
+function setupDialog(title, action, context = '') {
   dialogForm.reset();
+  dialog.oncancel = null;
   get('dialogTitle').textContent = title;
+  const description = get('dialogContext');
+  description.textContent = context;
+  description.hidden = !context;
+  if (context) dialog.setAttribute('aria-describedby', description.id);
+  else dialog.removeAttribute('aria-describedby');
+  get('dialogCancel').textContent = action ? 'Cancel' : 'Close';
+  get('dialogCancel').disabled = false;
   get('dialogSubmit').textContent = action;
   get('dialogSubmit').hidden = !action;
   get('dialogSubmit').disabled = false;
@@ -833,16 +1103,21 @@ function confirmAction(title, action) {
 function finishJobDialog(job) {
   const role = viewRole;
   const supervisorJob = job.dispatch_role === 'supervisor';
-  setupDialog('Finish job · ' + job.title, 'Finish job');
+  setupDialog('Finish job', 'Finish job', job.title);
   const token = Symbol();
   dialog.token = token;
   dialog.onclose = () => { dialog.token = null; };
   get('commentFields').hidden = false;
-  get('commentLabel').textContent = 'Comment (optional)';
+  const submit = get('dialogSubmit');
+  const cancel = get('dialogCancel');
+  dialog.oncancel = event => { if (submit.disabled) event.preventDefault(); };
   dialogForm.onsubmit = async event => {
     event.preventDefault();
+    if (submit.disabled) return;
     const body = commentBody.value.trim();
-    get('dialogSubmit').disabled = true;
+    submit.disabled = cancel.disabled = true;
+    submit.textContent = 'Finishing…';
+    get('dialogError').textContent = '';
     try {
       const args = {
         p_id: job.id,
@@ -856,12 +1131,21 @@ function finishJobDialog(job) {
       dialog.close();
       say('Work marked finished.', true);
       await refresh();
-    } finally { if (dialog.token === token) get('dialogSubmit').disabled = false; }
+    } catch {
+      if (dialog.token === token) get('dialogError').textContent = 'Could not finish the job. Try again.';
+    } finally {
+      if (dialog.token === token) {
+        submit.disabled = cancel.disabled = false;
+        submit.textContent = 'Finish job';
+      }
+    }
   };
 }
 
 const communicationDialog = get('communicationDialog');
 const messageList = get('messageList');
+const communicationHistory = get('communicationHistory');
+const sendJobMessage = get('sendJobMessage');
 const messageForm = get('messageForm');
 const messageError = get('communicationError');
 let conversation;
@@ -887,7 +1171,7 @@ function updateUnreadBadges(jobs) {
 }
 
 function atEndOfConversation() {
-  return messageList.scrollHeight - messageList.scrollTop - messageList.clientHeight < 12;
+  return communicationHistory.scrollHeight - communicationHistory.scrollTop - communicationHistory.clientHeight < 12;
 }
 
 async function markMessagesRead(current) {
@@ -913,6 +1197,7 @@ async function refreshConversation(current = conversation) {
     if (current !== conversation || !communicationDialog.open) return;
     if (error) {
       current.loadError = error.message;
+      if (current.latest === undefined) messageList.replaceChildren();
       messageError.textContent = error.message;
       return;
     }
@@ -928,16 +1213,16 @@ async function refreshConversation(current = conversation) {
       for (const message of newMessages) {
         const row = node('article', '', 'message ' + (message.mine ? 'message-own' : 'message-peer'));
         const meta = node('div', '', 'message-meta');
-        meta.append(displayName(message.author_profile, message.author), node('small', format(message.created_at) +
-          (message.private ? ' · Private' : '')));
+        meta.append(displayName(message.author_profile, message.author), node('small', format(message.created_at)));
+        if (message.private) meta.append(node('span', 'Private', 'message-private'));
         row.append(meta, node('p', message.body, 'message-bubble'));
         messageList.append(row);
       }
       current.latest = lastMessage;
-      if (follow) messageList.scrollTop = messageList.scrollHeight;
+      if (follow || latest == null) {
+        communicationHistory.scrollTop = communicationHistory.scrollHeight;
+      }
     }
-    get('transportConversationNotes').replaceChildren(...(current.job.transport_job_notes || [])
-      .map(note => node('p', note.body, 'job-notes')));
     await markMessagesRead(current);
   } finally { current.loading = false; }
 }
@@ -949,16 +1234,27 @@ communicationDialog.onclose = () => {
   messageForm.reset();
   messageList.replaceChildren();
 };
-messageList.addEventListener('scroll', () => markMessagesRead(conversation));
+communicationHistory.addEventListener('scroll', () => markMessagesRead(conversation));
+function fitCommunicationViewport() {
+  const viewport = window.visualViewport;
+  if (!communicationDialog.open || !viewport) return;
+  const follow = atEndOfConversation();
+  communicationDialog.style.setProperty('--conversation-visible-height', viewport.height + 'px');
+  communicationDialog.style.setProperty('--conversation-offset-top', viewport.offsetTop + 'px');
+  if (follow) communicationHistory.scrollTop = communicationHistory.scrollHeight;
+}
+window.visualViewport?.addEventListener('resize', fitCommunicationViewport);
+window.visualViewport?.addEventListener('scroll', fitCommunicationViewport);
 messageForm.onsubmit = async event => {
   event.preventDefault();
   const current = conversation;
   const input = messageForm.elements.message;
   const draft = input.value;
   const body = draft.trim();
-  const send = messageForm.querySelector('button');
-  if (!current || !body || send.disabled) return;
-  send.disabled = true;
+  if (!current || !body || current.sending) return;
+  current.sending = true;
+  sendJobMessage.disabled = true;
+  sendJobMessage.textContent = 'Sending…';
   messageError.textContent = '';
   try {
     const {error} = await client.rpc('comment_on_job', {
@@ -967,10 +1263,18 @@ messageForm.onsubmit = async event => {
     if (conversation !== current || !communicationDialog.open) return;
     if (error) return (messageError.textContent = error.message);
     if (input.value === draft) input.value = '';
-    messageList.scrollTop = messageList.scrollHeight;
+    communicationHistory.scrollTop = communicationHistory.scrollHeight;
     await refreshConversation(current);
     if (conversation === current && communicationDialog.open) input.focus();
-  } finally { send.disabled = false; }
+  } catch {
+    if (conversation === current && communicationDialog.open) messageError.textContent = 'Could not send the message. Try again.';
+  } finally {
+    current.sending = false;
+    if (conversation === current) {
+      sendJobMessage.disabled = false;
+      sendJobMessage.textContent = 'Send';
+    }
+  }
 };
 
 function communicateButton(job) {
@@ -983,13 +1287,24 @@ function communicateButton(job) {
   setUnreadBadge(button, Number(job.unread_job_messages || 0));
   button.onclick = () => {
     conversation = {job, participant: participates(job)};
-    get('communicationTitle').textContent = 'Communicate · ' + job.title;
+    get('communicationTitle').textContent = job.title;
     messageForm.hidden = !conversation.participant || job.status === 'Complete' || !canWork();
+    get('communicationReadOnly').hidden = job.status !== 'Complete';
     messageForm.reset();
+    sendJobMessage.disabled = false;
+    sendJobMessage.textContent = 'Send';
     messageError.textContent = '';
-    messageList.replaceChildren();
-    get('transportConversationNotes').replaceChildren();
+    messageList.replaceChildren(node('p', 'Loading messages…', 'muted'));
+    const notes = get('transportConversationNotes');
+    notes.replaceChildren();
+    notes.hidden = !job.transport_job_notes?.length;
+    if (!notes.hidden) {
+      notes.append(node('h3', 'Transport notes'),
+        ...job.transport_job_notes.map(note => node('p', note.body, 'job-notes')));
+    }
     communicationDialog.showModal();
+    communicationHistory.scrollTop = 0;
+    fitCommunicationViewport();
     refreshConversation();
   };
   return button;
@@ -1001,12 +1316,18 @@ function requestAssistance(job) {
   const message = get('assistanceMessage');
   const error = get('assistanceError');
   const send = get('sendAssistance');
-  const yes = get('assistanceYes');
-  const no = get('assistanceNo');
   const cancel = get('cancelAssistance');
-  const submit = async body => {
+  form.reset();
+  get('assistanceJob').textContent = job.title;
+  error.textContent = '';
+  dialog.oncancel = event => { if (send.disabled) event.preventDefault(); };
+  cancel.onclick = () => dialog.close();
+  form.onsubmit = async event => {
+    event.preventDefault();
     if (send.disabled) return;
-    send.disabled = yes.disabled = no.disabled = cancel.disabled = true;
+    const body = message.value.trim() || null;
+    send.disabled = cancel.disabled = true;
+    send.textContent = 'Sending…';
     error.textContent = '';
     try {
       const result = await client.rpc('request_driver_assistance', {p_id: job.id, p_body: body});
@@ -1021,55 +1342,56 @@ function requestAssistance(job) {
     } catch {
       error.textContent = 'Could not request assistance. Try again.';
     } finally {
-      send.disabled = yes.disabled = no.disabled = cancel.disabled = false;
+      send.disabled = cancel.disabled = false;
+      send.textContent = 'Send request';
     }
-  };
-  form.reset();
-  error.textContent = '';
-  get('assistanceQuestion').hidden = false;
-  get('assistanceDraft').hidden = true;
-  message.required = false;
-  dialog.oncancel = event => { if (send.disabled) event.preventDefault(); };
-  cancel.onclick = () => dialog.close();
-  no.onclick = () => submit(null);
-  yes.onclick = () => {
-    get('assistanceQuestion').hidden = true;
-    get('assistanceDraft').hidden = false;
-    message.required = true;
-    message.focus();
-  };
-  form.onsubmit = event => {
-    event.preventDefault();
-    if (!message.required) return;
-    const body = message.value.trim();
-    if (body) submit(body);
-    else error.textContent = 'Enter a message or cancel and choose No.';
   };
   dialog.showModal();
 }
 
+function dispatchResponder(label, name, claimedAt, finishedAt) {
+  const row = node('li', '', 'dispatch-responder');
+  const identity = node('div', '', 'dispatch-responder-identity');
+  identity.append(node('strong', label));
+  if (name) identity.append(node('span', name, 'muted'));
+  const claimed = Boolean(claimedAt || name);
+  const state = finishedAt ? 'Finished' : claimed ? 'Claimed' : 'Waiting';
+  const tone = finishedAt ? 'complete' : claimed ? 'in-progress' : 'pending';
+  row.append(identity, node('span', state, 'tag ' + tone));
+  const timestamp = finishedAt || claimedAt;
+  if (timestamp) {
+    const when = node('time', format(timestamp), 'dispatch-responder-time muted');
+    when.dateTime = timestamp;
+    row.append(when);
+  }
+  return row;
+}
+
 function dispatchDetails(card, job) {
   if (job.dispatch_role !== 'patrol') return;
-  const status = (name, claimed, finished, timestamp) =>
-    name + ' · ' + (finished ? 'Finished' : claimed ? 'Claimed' : 'Waiting') +
-    (claimed ? ' by ' + claimed : '') + (timestamp ? ' · ' + format(timestamp) : '');
-  card.append(node('p', status(views.patrol, job.patrol_name, job.patrol_finished_at,
-    job.patrol_finished_at || job.patrol_claimed_at), 'dispatch-status'));
+  const response = node('section', '', 'dispatch-response');
+  response.setAttribute('aria-label', 'Responders');
+  const list = node('ul', '', 'dispatch-responders');
+  list.append(dispatchResponder(views.patrol, job.patrol_name, job.patrol_claimed_at, job.patrol_finished_at));
+  response.append(list);
   if (job.assistance_requested_at) {
-    card.append(node('p', status('Driver assistance', job.driver_name, job.driver_finished_at,
-      job.driver_finished_at || job.claimed_at), 'dispatch-status'));
+    list.append(dispatchResponder('Driver assistance', job.driver_name, job.claimed_at, job.driver_finished_at));
     if (viewRole === 'driver' && !job.driver && job.driver_assistance_note) {
       const note = job.driver_assistance_note;
-      card.append(node('p', 'Assistance note from ' + note.author + ' · ' + format(note.created_at), 'muted'),
+      const message = node('div', '', 'dispatch-assistance-note');
+      message.append(node('strong', 'Driver assistance note'),
+        node('small', note.author + ' · ' + format(note.created_at), 'muted'),
         node('p', note.body, 'job-notes'));
+      response.append(message);
     }
   } else if (job.kind === 'request' && job.status !== 'Complete' && canWork() &&
     ((viewRole === 'post' && ownRequest(job)) || (viewRole === 'patrol' && ownPatrol(job)))) {
     const button = node('button', 'Request Driver Assistance', 'secondary');
     button.type = 'button';
     button.onclick = () => requestAssistance(job);
-    card.append(button);
+    response.append(button);
   }
+  card.append(response);
 }
 
 function item(job) {
@@ -1078,11 +1400,16 @@ function item(job) {
   el.dataset.title = job.title;
   el.dataset.destination = where(job);
   el.tabIndex = -1;
-  el.append(badge(job), node('p', job.title), jobContext(job), jobTimes(job), details(job));
+  el.append(badge(job), node('h4', job.title, 'job-card-title'), jobContext(job), jobTimes(job));
   if (job.notes) el.append(node('p', job.notes, 'job-notes'));
   dispatchDetails(el, job);
   el.append(communicateButton(job));
   return el;
+}
+
+function jobForCurrentRole(job) {
+  return viewRole === 'patrol' ? {...job, claimed_at: job.patrol_claimed_at,
+    driver: job.patrol, driver_name: job.patrol_name, driver_profile: null} : job;
 }
 
 function driverItem(job, action, handler, disabled, current = false) {
@@ -1100,19 +1427,19 @@ function driverItem(job, action, handler, disabled, current = false) {
     clock.setAttribute('aria-label', 'Elapsed job time');
     status.append(clock);
   }
-  const slotJob = viewRole === 'patrol' ? {...job, claimed_at: job.patrol_claimed_at,
-    driver: job.patrol, driver_name: job.patrol_name, driver_profile: null} : job;
-  heading.append(status, node(current ? 'h3' : 'h4', job.title, 'driver-item-title'), jobContext(slotJob), jobTimes(slotJob));
-  card.append(heading, details(slotJob));
+  const slotJob = jobForCurrentRole(job);
+  heading.append(status, node(current ? 'h3' : 'h4', job.title, 'job-card-title'), jobContext(slotJob), jobTimes(slotJob));
+  card.append(heading);
   if (job.notes) card.append(node('p', job.notes, 'job-notes'));
   for (const note of job.transport_job_notes || []) card.append(node('p', note.body, 'job-notes'));
   dispatchDetails(card, job);
+  const actions = node('div', '', 'driver-item-actions');
   if (action) {
     const button = node('button', action, 'driver-item-action');
     button.type = 'button';
     button.disabled = disabled;
     button.onclick = handler;
-    card.append(button);
+    actions.append(button);
   }
   if (current && job.kind === 'request') {
     const drop = node('button', 'Drop Job', 'secondary driver-item-action');
@@ -1120,9 +1447,10 @@ function driverItem(job, action, handler, disabled, current = false) {
     drop.disabled = disabled;
     drop.onclick = () => mutate('update_dispatch_slot',
       {p_id: job.id, p_role: viewRole, p_operation: 'drop'}, 'Job returned to the queue.');
-    card.append(drop);
+    actions.append(drop);
   }
-  if (participates(job) || elevated()) card.append(communicateButton(job));
+  if (participates(job) || elevated()) actions.append(communicateButton(job));
+  if (actions.childElementCount) card.append(actions);
   return card;
 }
 
@@ -1160,7 +1488,7 @@ function eventDetails(job) {
   heading.append(identity, badge(job));
 
   const assignment = [['Location', location]];
-  const timing = [['Requested', started]];
+  const timing = [[jobStartLabel(job), started]];
   if (job.kind === 'request') assignment.push(['Requested by', jobPerson(job, false)]);
   if (job.dispatch_role === 'patrol') {
     assignment.push([views.patrol, job.patrol_name || 'Unassigned']);
@@ -1184,27 +1512,43 @@ function eventDetails(job) {
 
 function sheet(jobs, hasNext) {
   const table = activityTable(['', 'Created', 'Details', 'Assignee', 'Status'], 'compact-table');
-  table.tHead.rows[0].cells[0].setAttribute('aria-label', 'Event details');
+  // Preserve the table structure for assistive technology when rows become grids.
+  table.setAttribute('role', 'table');
+  table.tHead.setAttribute('role', 'rowgroup');
+  const header = table.tHead.rows[0];
+  header.setAttribute('role', 'row');
+  for (const heading of header.cells) heading.setAttribute('role', 'columnheader');
+  header.cells[0].setAttribute('aria-label', 'Event details');
   const body = table.createTBody();
+  body.setAttribute('role', 'rowgroup');
   for (const job of jobs) {
     const row = body.insertRow();
     const toggle = node('button', '', 'secondary row-toggle');
     toggle.type = 'button';
     row.insertCell().append(toggle);
-    row.insertCell().append(timeButton('Requested', job.created_at));
+    row.insertCell().append(timeButton(jobStartLabel(job), job.created_at));
     const service = row.insertCell();
     service.append(node('strong', job.title));
     const context = node('small');
     const destination = where(job);
     context.append(destination ? destination + ' ' : '', '(', jobPerson(job, job.kind !== 'request' && Boolean(job.driver)), ')');
     service.append(context);
-    row.insertCell().append(jobAssignees(job));
-    row.insertCell().append(badge(job),
-      node('small', time(job.completed_at || job.claimed_at || job.created_at), 'muted'));
+    const assignee = node('span', 'Assigned to ', 'compact-assignee-label');
+    assignee.setAttribute('aria-hidden', 'true');
+    row.insertCell().append(assignee, jobAssignees(job));
+    const status = row.insertCell();
+    status.append(badge(job));
+    const statusTime = job.completed_at || job.claimed_at;
+    if (statusTime) status.append(node('small', time(statusTime), 'muted'));
+    row.setAttribute('role', 'row');
+    for (const cell of row.cells) cell.setAttribute('role', 'cell');
     const expanded = body.insertRow();
+    expanded.className = 'compact-event-details';
     expanded.id = 'event-details-' + job.id;
+    expanded.setAttribute('role', 'row');
     const cell = expanded.insertCell();
-    cell.colSpan = table.tHead.rows[0].cells.length;
+    cell.setAttribute('role', 'cell');
+    cell.colSpan = header.cells.length;
     cell.append(eventDetails(job));
     const updateToggle = () => {
       const open = expandedJobs.has(job.id);
@@ -1273,26 +1617,60 @@ function activitySummary(counts) {
   return wrap;
 }
 
+function activityRecordCard(job, values) {
+  const [id, type, , location, title, , , started, claimed, completed, elapsed, notes] = values;
+  const record = node('details', '', 'activity-record');
+  record.dataset.activityRecordId = job.id;
+  record.open = expandedJobs.has(job.id);
+  record.ontoggle = () => {
+    if (!record.isConnected) return;
+    if (record.open) expandedJobs.add(job.id);
+    else expandedJobs.delete(job.id);
+  };
+  const summary = node('summary', '', 'activity-record-summary');
+  const identity = node('span', '', 'activity-record-identity');
+  identity.append(node('small', id + ' · ' + type, 'muted'), node('strong', title));
+  if (location !== '—') identity.append(node('span', location, 'muted'));
+  summary.append(identity, badge(job));
+  const assignment = [['Assigned to', jobAssignees(job)]];
+  if (job.kind === 'request') assignment.unshift(['Requested by', jobPerson(job, false)]);
+  const timing = [[jobStartLabel(job), started]];
+  if (claimed !== '—') timing.push(['Claimed', claimed]);
+  if (completed !== '—') timing.push(['Completed', completed], ['Duration', elapsed]);
+  record.append(summary, eventSection('Assignment', assignment), eventSection('Timing', timing));
+  if (job.notes?.trim()) {
+    const section = node('section', '', 'event-section event-notes');
+    section.append(node('h3', 'Notes'), node('p', notes));
+    record.append(section);
+  }
+  return record;
+}
+
 function detailedSheet(jobs, counts, hasNext) {
   const wrap = activitySummary(counts);
-  const table = activityTable(activityColumns, 'activity-table');
-  const scroll = node('div', '', 'activity-scroll');
-  scroll.tabIndex = 0;
-  scroll.setAttribute('role', 'region');
-  scroll.setAttribute('aria-label', 'Activity records for current selection');
-  const body = table.createTBody();
-  for (const job of [...jobs].sort(newestFirst)) {
-    const row = body.insertRow();
-    row.className = 'activity-row-' + statuses[job.status];
-    const values = activityValues(job);
-    if (job.kind === 'request') values[activityColumns.indexOf('Requested by')] = jobPerson(job, false);
-    values[activityColumns.indexOf('Assigned to')] = jobAssignees(job);
-    values[activityColumns.indexOf('Status')] = badge(job);
-    for (const value of values) row.insertCell().append(value);
-  }
   if (jobs.length) {
+    const table = activityTable(activityColumns, 'activity-table');
+    const scroll = node('div', '', 'activity-scroll detailed-activity-scroll');
+    scroll.tabIndex = 0;
+    scroll.setAttribute('role', 'region');
+    scroll.setAttribute('aria-label', 'Activity records for current selection');
+    const body = table.createTBody();
+    const cards = node('div', '', 'activity-record-cards');
+    for (const job of [...jobs].sort(newestFirst)) {
+      const row = body.insertRow();
+      row.className = 'activity-row-' + statuses[job.status];
+      const values = activityValues(job);
+      cards.append(activityRecordCard(job, values));
+      if (job.kind === 'request') values[activityColumns.indexOf('Requested by')] = jobPerson(job, false);
+      values[activityColumns.indexOf('Assigned to')] = jobAssignees(job);
+      values[activityColumns.indexOf('Status')] = badge(job);
+      for (const value of values) row.insertCell().append(value);
+    }
+    const hint = node('p', 'Scroll across to see every column.', 'activity-scroll-hint muted');
+    hint.id = 'activityScrollHint';
+    scroll.setAttribute('aria-describedby', hint.id);
     scroll.append(table);
-    wrap.append(scroll);
+    wrap.append(hint, scroll, cards);
   } else {
     wrap.append(node('p', 'No activity for this selection.', 'empty-state'));
   }
@@ -1335,22 +1713,36 @@ async function exportActivity() {
   }
 }
 
-function auditTable(title, columns, rows) {
+function auditTable(title, columns, rows, className) {
   const section = node('section', '', 'sheet');
   section.append(node('h2', title));
   if (!rows.length) {
-    section.append(node('p', 'No records.'));
+    section.append(node('p', 'No records.', 'empty-state'));
     return section;
   }
   const scroll = node('div', '', 'activity-scroll');
   scroll.tabIndex = 0;
   scroll.setAttribute('role', 'region');
   scroll.setAttribute('aria-label', title);
-  const table = activityTable(columns, 'activity-table');
+  const table = activityTable(columns, 'activity-table audit-table ' + className);
+  // Keep table semantics when mobile rows use a grid.
+  table.setAttribute('role', 'table');
+  table.tHead.setAttribute('role', 'rowgroup');
+  const header = table.tHead.rows[0];
+  header.setAttribute('role', 'row');
+  for (const th of header.cells) th.setAttribute('role', 'columnheader');
   const body = table.createTBody();
+  body.setAttribute('role', 'rowgroup');
   for (const values of rows) {
     const row = body.insertRow();
-    for (const value of values) row.insertCell().append(value);
+    row.setAttribute('role', 'row');
+    for (const [index, value] of values.entries()) {
+      const cell = row.insertCell();
+      cell.setAttribute('role', index === 0 ? 'rowheader' : 'cell');
+      const label = node('span', columns[index], 'audit-field-label');
+      label.setAttribute('aria-hidden', 'true');
+      cell.append(label, value);
+    }
   }
   scroll.append(table);
   section.append(scroll);
@@ -1393,25 +1785,31 @@ async function refreshAudit(current) {
       ban.onclick = () => chooseBlock(event, 'ip');
       actions.append(ban);
     }
-    return [format(event.occurred_at), event.action, views[event.role], displayName(event.actor_profile, event.display_name || '—'),
-      event.session_id, event.ip || '—', String(event.job_id ?? '—'), event.detail || '—', actions];
+    return [event.action, format(event.occurred_at), displayName(event.actor_profile, event.display_name || '—'),
+      views[event.role] || event.role || '—', event.detail || '—', event.session_id || '—', event.ip || '—',
+      String(event.job_id ?? '—'), actions];
   });
   const audit = auditTable('Recent events',
-    ['Time', 'Action', 'Role', 'Display name', 'Session', 'IP', 'Job ID', 'Detail', 'Actions'], rows);
-  const paging = node('div', '', 'toolbar');
+    ['Action', 'Time', 'Actor', 'Role', 'Details', 'Session', 'IP', 'Job ID', 'Actions'], rows, 'audit-events');
+  const heading = audit.querySelector('h2');
+  heading.tabIndex = -1;
+  const focusedDirection = get('auditRecords').contains(document.activeElement) && document.activeElement.dataset.auditDirection;
+  const paging = node('div', '', 'toolbar audit-pagination');
   if (auditPage > 0) {
     const newer = node('button', 'Newer events', 'secondary');
+    newer.dataset.auditDirection = 'newer';
     newer.onclick = () => { auditPage--; refresh(); };
     paging.append(newer);
   }
   if (events.data.length > 50) {
     const older = node('button', 'Older events', 'secondary');
+    older.dataset.auditDirection = 'older';
     older.onclick = () => { auditPage++; refresh(); };
     paging.append(older);
   }
   if (paging.childElementCount) audit.append(paging);
   get('auditRecords').replaceChildren(audit);
-  get('activeBlocks').replaceChildren(auditTable('Active blocks', ['Target', 'Type', 'Reason', 'Created', 'Expires', 'Action'],
+  const active = auditTable('Active blocks', ['Target', 'Type', 'Reason', 'Created', 'Expires', 'Action'],
     blocks.data.map(block => {
       const lift = node('button', 'Lift block', 'secondary');
       lift.onclick = async () => {
@@ -1421,7 +1819,24 @@ async function refreshAudit(current) {
       };
       return [block.ip || block.session_id, block.ip ? 'IP' : 'Session', block.reason,
         format(block.created_at), block.expires_at ? format(block.expires_at) : 'Never', lift];
-    })));
+    }), 'audit-blocks');
+  get('activeBlocks').replaceChildren(active);
+  if (blocks.data.length) {
+    const activeHeading = active.querySelector('h2');
+    activeHeading.tabIndex = -1;
+    for (const [from, to] of [[heading, activeHeading], [activeHeading, heading]]) {
+      const controls = node('div', '', 'audit-heading');
+      const jump = node('button', 'Go to ' + to.textContent.toLowerCase(), 'inline-link audit-jump');
+      jump.type = 'button';
+      jump.onclick = () => {
+        to.scrollIntoView({block: 'start'});
+        to.focus({preventScroll: true});
+      };
+      from.replaceWith(controls);
+      controls.append(from, jump);
+    }
+  }
+  if (focusedDirection) heading.focus();
 }
 
 let page = 0;
@@ -1433,6 +1848,26 @@ function openCompletedJob(job) {
   if (!profile || !viewRole) return;
   closeMenus();
   showView(viewRole, 'recent', undefined, job);
+}
+
+function completedJobCard(job) {
+  const card = node('article', '', 'item completed-job');
+  const heading = node('div', '', 'completed-job-heading');
+  heading.append(node('h5', job.title, 'completed-job-title'));
+  if (job.completed_at) {
+    const finished = node('p', 'Finished ', 'completed-job-finished');
+    finished.append(timeButton('Finished', job.completed_at));
+    heading.append(finished);
+  }
+  const roleJob = jobForCurrentRole(job);
+  card.append(heading, jobContext(roleJob), jobTimes(roleJob, false));
+  if (job.notes) card.append(node('p', job.notes, 'job-notes'));
+  if (mobile(viewRole)) {
+    for (const note of job.transport_job_notes || []) card.append(node('p', note.body, 'job-notes'));
+  }
+  dispatchDetails(card, job);
+  if (!mobile(viewRole) || participates(job) || elevated()) card.append(communicateButton(job));
+  return card;
 }
 
 async function refreshRecent(current) {
@@ -1473,11 +1908,13 @@ async function refreshRecent(current) {
   if (!target && key === previousRows) return;
   previousRows = key;
   const records = get('records');
-  const weeks = node('div', '', 'toolbar');
-  const weekButton = (text, label, next) => {
+  const focusedDirection = records.contains(document.activeElement) && document.activeElement.dataset.weekDirection;
+  const weeks = node('div', '', 'recent-weeks');
+  const weekButton = (direction, text, label, next) => {
     const button = node('button', text, 'secondary');
     button.type = 'button';
     button.setAttribute('aria-label', label);
+    button.dataset.weekDirection = direction;
     button.disabled = !next;
     button.onclick = () => {
       recentWeek = next === todayWeek ? undefined : next;
@@ -1486,16 +1923,30 @@ async function refreshRecent(current) {
     };
     return button;
   };
-  const range = node('span', activityDateFormat.format(dateAt(week)) + ' – ' +
-    activityDateFormat.format(dateAt(week, 6 * 24)));
+  const range = node('span', activityDateFormat.formatRange(dateAt(week), dateAt(week, 6 * 24)));
   range.setAttribute('aria-live', 'polite');
-  weeks.append(weekButton('←', 'Previous week with jobs', previousWeek), range,
-    weekButton('→', 'Next week', nextWeek));
+  range.tabIndex = -1;
+  const previous = weekButton('previous', '←', 'Previous week with jobs', previousWeek);
+  const next = weekButton('next', '→', 'Next week', nextWeek);
+  weeks.append(previous, range, next);
   records.replaceChildren(node('h3', 'Completed jobs'), weeks);
+  if (focusedDirection && !target) {
+    const button = focusedDirection === 'previous' ? previous : next;
+    (button.disabled ? range : button).focus();
+  }
   let focusedJob;
+  let group;
+  let lastDay;
   for (const job of jobs) {
-    const card = mobile(viewRole) ? driverItem(job) : item(job);
-    records.append(card);
+    const day = dateKey(new Date(job.completed_at || job.history_at || job.created_at));
+    if (day !== lastDay) {
+      group = node('section', '', 'completed-day');
+      group.append(node('h4', activityDateFormat.format(dateAt(day)), 'completed-day-heading'));
+      records.append(group);
+      lastDay = day;
+    }
+    const card = completedJobCard(job);
+    group.append(card);
     if (job.id === target?.id) focusedJob = card;
   }
   if (!jobs.length) records.append(node('p', 'No jobs were completed this week.', 'empty-state'));
@@ -1564,8 +2015,11 @@ async function refreshActivity(current) {
   previousRows = key;
   const jobs = records.data.slice(0, activityPageSize);
   const hasNext = records.data.length > activityPageSize;
+  const focusedRecord = document.activeElement?.closest('.activity-record')?.dataset.activityRecordId;
   const content = detailed ? [detailedSheet(jobs, counts, hasNext)] : [activitySummary(counts), sheet(jobs, hasNext)];
-  get('records').replaceChildren(...content);
+  const recordsPanel = get('records');
+  recordsPanel.replaceChildren(...content);
+  if (focusedRecord) recordsPanel.querySelector(`[data-activity-record-id="${focusedRecord}"] summary`)?.focus({preventScroll: true});
 }
 
 async function refreshSupervisorActivity(current) {
@@ -1722,15 +2176,16 @@ async function refresh() {
   if (catalogState === 'shared' && controls.error) say('Could not load preview settings.');
   if (managing) return;
   if (result.error) {
+    showQueueNotice(previousRows || get('records').querySelector('.item, .empty-state') ? 'stale' : 'error');
     if (!canWork()) {
       get('submitJob').disabled = true;
       for (const button of get('active').querySelectorAll('button')) button.disabled = true;
       for (const button of get('records').querySelectorAll('.item button')) button.disabled = true;
       previousRows = '';
     }
-    say('Could not refresh jobs. Check your connection.');
     return;
   }
+  get('records').querySelector('.queue-notice')?.remove();
   const jobs = result.data;
   updateUnreadBadges(jobs);
   const key = JSON.stringify([jobs, canWork(), access.data.patrol_post_id], omitUnreadCounts);
@@ -1750,7 +2205,10 @@ async function refresh() {
   entry.hidden = false;
   if (mine.length) active.append(node('h3', 'Your current jobs'), ...mine.map(job =>
     driverItem(job, 'Finish job', () => finishJobDialog(job), !canWork(), true)));
-  records.replaceChildren(node('h3', viewRole === 'post' ? 'Your requests' : 'Request queue'));
+  const restoreQueueFocus = records.firstElementChild === document.activeElement;
+  const heading = queueHeading();
+  records.replaceChildren(heading);
+  if (restoreQueueFocus) heading.focus({preventScroll: true});
   const visible = isMobile ? jobs.filter(job => !slotOwner(job)) : jobs;
   const otherJobs = get('otherJobs');
   const peers = isMobile ? jobs.filter(job => slotOwner(job) && !mine.includes(job)) : [];
@@ -1765,8 +2223,7 @@ async function refresh() {
       records.append(item(job));
     }
   }
-  if (!visible.length) records.append(node('p', viewRole === 'patrol' && access.data.patrol_post_id == null
-    ? 'Choose a building to see its requests.' : isMobile ? 'No requests are waiting.' : 'You have no open requests.', 'empty-state'));
+  if (!visible.length) records.append(queueEmpty(viewRole === 'patrol' && access.data.patrol_post_id == null));
   updateJobTimers();
 }
 
@@ -1895,38 +2352,46 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
   });
   const login = get('login');
   setupAccessPassword(login);
-  login.onsubmit = async event => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const fields = new FormData(form);
-    const {error} = await client.auth.signInWithPassword({email: fields.get('email'), password: fields.get('password')});
-    if (error) say(error.message);
-    else form.reset();
-  };
-  get('logout').onclick = async () => {
-    accountMenu.open = false;
-    const {error} = await client.auth.signOut({scope: 'local'});
-    say(error ? error.message : 'Signed out.');
+  submitAccountForm(login, async ({email, password}) => {
+    const {error} = await client.auth.signInWithPassword({email, password});
+    if (error && !login.hidden) say(error.message);
+    if (!error) login.reset();
+  });
+  const logout = get('logout');
+  logout.onclick = async () => {
+    if (logout.disabled) return;
+    logout.disabled = true;
+    logout.textContent = 'Signing out…';
+    try {
+      const {error} = await client.auth.signOut({scope: 'local'});
+      if (error) say(error.message);
+      else {
+        accountMenu.open = false;
+        say('Signed out.');
+      }
+    } catch {
+      say('Could not sign out. Try again.');
+    } finally {
+      logout.disabled = false;
+      logout.textContent = 'Sign out';
+      if (accountMenu.open) {
+        accountMenu.open = false;
+        menuButton.focus();
+      }
+    }
   };
   get('profiles').ontoggle = () => {
     if (get('profiles').open) loadPendingProfileRoles().catch(() => {});
+    else if (patrolPickerTrigger?.dataset.role === 'patrol') setPatrolPickerOpen(false);
   };
   get('profiles').querySelector('summary').addEventListener('click', () => {
     if (!get('profiles').open) setPatrolPickerOpen(false);
   });
-  const profileMenu = get('profiles').querySelector('div');
-  new ResizeObserver(() => {
-    if (get('profiles').open && profileMenu.offsetHeight) {
-      patrolProfilePicker.style.setProperty('--profile-menu-height', profileMenu.offsetHeight + 'px');
-    }
-  }).observe(profileMenu);
-  get('closePatrolProfilePicker').onclick = () => {
-    setPatrolPickerOpen(false);
-    const profiles = get('profiles');
-    const trigger = profiles.open ? profiles.querySelector('[data-role="patrol"]')
-      : patrolBuildingLink.hidden ? profiles.querySelector('summary') : patrolBuildingLink;
-    trigger?.focus();
-  };
+  get('closePatrolProfilePicker').onclick = closePatrolPickerAndRestoreFocus;
+  patrolBuildingSearch.oninput = filterPatrolBuildings;
+  accountMenu.addEventListener('toggle', () => {
+    if (accountMenu.open) setPatrolPickerOpen(false);
+  });
   patrolBuildingLink.onclick = () => openPatrolProfilePicker(patrolBuildingLink);
   setupAccounts();
   setupProfileSettings();
@@ -1957,18 +2422,6 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
       activitySelection.manual = true;
     }
   };
-  const activityFilterBoxes = activityFilters.querySelectorAll('details');
-  for (const filter of activityFilterBoxes) {
-    filter.querySelector('summary').onclick = event => {
-      if (filter.open) event.preventDefault();
-    };
-  }
-  const collapseActivityFilters = event => {
-    for (const filter of activityFilterBoxes) {
-      if (filter.open && !filter.contains(event.target)) filter.open = false;
-    }
-  };
-  for (const type of ['pointerdown', 'focusin', 'click']) document.addEventListener(type, collapseActivityFilters);
   get('activityDate').onchange = chooseActivityDate;
   get('activityDate').onclick = event => event.currentTarget.showPicker?.();
   exportButton.onclick = exportActivity;
@@ -1991,7 +2444,7 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     }));
     if (saved && selectedBlock === selection) get('cancelBlock').click();
   };
-  document.addEventListener('click', event => {
+  for (const type of ['click', 'focusin']) document.addEventListener(type, event => {
     if (accountMenu.open && !accountMenu.contains(event.target)) accountMenu.open = false;
   });
   document.addEventListener('keydown', event => {
@@ -2004,9 +2457,22 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     const button = event.target.closest('[data-dashboard]');
     if (button && !busy) showOptionDashboard(button.dataset.dashboard);
   };
+  get('optionDashboardSelect').onchange = event => {
+    if (!busy) showOptionDashboard(event.target.value);
+    else event.target.value = optionDashboard;
+  };
   get('optionSearch').oninput = drawOptionList;
+  get('toggleOptionOrder').onclick = () => {
+    reorderingOptions = !reorderingOptions;
+    get('optionOrderStatus').textContent = '';
+    drawOptionList();
+  };
   get('addOption').onclick = () => openOptionEditor();
-  get('cancelOption').onclick = () => showOptionDashboard(optionDashboard);
+  get('backToOptions').onclick = backToOptions;
+  get('cancelOption').onclick = () => {
+    if (compactOptions.matches) backToOptions();
+    else showOptionDashboard(optionDashboard);
+  };
   fields.buildingNumber.oninput = () => {
     fields.buildingNumber.value = fields.buildingNumber.value.replace(/[^0-9]/g, '').slice(0,3);
   };
@@ -2055,7 +2521,11 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
       }
       await refresh();
       if (screen !== 'options' || optionDashboard !== dashboard) return;
-      if (category === 'action' && type !== 'shared' && type !== dashboard) showOptionDashboard(type);
+      if (category === 'action' && type !== 'shared' && type !== dashboard) {
+        const editorOpen = optionManager.dataset.editorOpen;
+        showOptionDashboard(type);
+        if (editorOpen) optionManager.dataset.editorOpen = editorOpen;
+      }
       get('optionSearch').value = '';
       editOption(dashboardOptions().find(option => option.id === result.data.id));
       get('optionSuccess').textContent = label + (existing ? ' saved in ' : ' added to ') + optionDestination(category, type) + '.';
@@ -2174,6 +2644,7 @@ function drawer(open) {
 }
 
 function closeMenus() {
+  setPatrolPickerOpen(false);
   drawer(false);
   get('profiles').open = false;
   accountMenu.open = false;
@@ -2193,7 +2664,10 @@ function submitAccountForm(form, submit, ready) {
     const button = form.querySelector('button[type=submit], button:not([type])');
     if (button.disabled || (ready && !ready())) return;
     const values = Object.fromEntries(new FormData(form));
+    const {pendingLabel} = button.dataset;
+    const label = button.textContent;
     button.disabled = true;
+    if (pendingLabel) button.textContent = pendingLabel;
     if (ready) form.inert = true;
     say('');
     try {
@@ -2202,6 +2676,7 @@ function submitAccountForm(form, submit, ready) {
       say(accountEmailError(error));
     } finally {
       if (ready) form.inert = false;
+      if (pendingLabel) button.textContent = label;
       button.disabled = ready ? !ready() : false;
     }
   };
@@ -2280,13 +2755,27 @@ async function returnToDefaultScreen(event) {
 
 function setupAccessPassword(form, updateSubmit) {
   const toggle = form.querySelector('[data-password-toggle]');
+  const feedback = form.querySelector('[data-password-feedback]');
+  const updateFeedback = () => {
+    if (!feedback) return;
+    const {password, confirmation} = form.elements;
+    const mismatch = !confirmation.disabled && confirmation.value !== '' && confirmation.value !== password.value;
+    feedback.textContent = mismatch ? 'Passwords do not match.' : '';
+    if (mismatch) confirmation.setAttribute('aria-invalid', 'true');
+    else confirmation.removeAttribute('aria-invalid');
+  };
+  if (feedback) form.addEventListener('input', updateFeedback);
   toggle.onclick = () => {
     setPasswordVisibility(toggle, get(toggle.dataset.passwordToggle).type === 'password');
+    updateFeedback();
     updateSubmit?.();
   };
   form.onreset = () => {
     setPasswordVisibility(toggle, false);
-    if (updateSubmit) queueMicrotask(updateSubmit);
+    queueMicrotask(() => {
+      updateFeedback();
+      updateSubmit?.();
+    });
   };
 }
 
@@ -2417,24 +2906,42 @@ async function withCurrentPassword(email, password, update) {
 function setupDisplaySettings() {
   const theme = window.dispatchTheme;
   const palette = get('displayPalette');
+  const shades = get('displayShadePicker');
   const dark = get('displayDark');
   const controls = get('displayControls');
   const status = get('displayStatus');
-  palette.append(node('span'));
+  palette.append(node('span', '', 'display-shade'));
   for (const family of theme.families) palette.append(node('span', family, 'display-family'));
   for (const [index, colors] of theme.swatches.entries()) {
+    const shade = node('button', theme.shades[index], 'secondary');
+    shade.type = 'button';
+    shade.dataset.shade = index;
+    shade.onclick = () => showShade(index);
+    shades.append(shade);
     palette.append(node('span', theme.shades[index], 'display-shade'));
-    for (const color of colors) {
+    for (const [family, color] of colors.entries()) {
       const label = node('label', '', 'display-swatch');
       label.title = color.name;
-      label.style.setProperty('--swatch', color.value);
+      label.dataset.shade = index;
+      const sample = node('span', '', 'display-swatch-color');
+      sample.style.setProperty('--swatch', color.value);
+      sample.setAttribute('aria-hidden', 'true');
+      const familyLabel = node('span', theme.families[family], 'display-swatch-family');
+      familyLabel.setAttribute('aria-hidden', 'true');
       const input = node('input');
       input.type = 'radio';
       input.name = 'displayColor';
       input.value = color.id;
       input.setAttribute('aria-label', color.name);
-      label.append(input);
+      label.append(sample, familyLabel, input);
       palette.append(label);
+    }
+  }
+
+  function showShade(index) {
+    palette.dataset.shade = index;
+    for (const shade of shades.querySelectorAll('button')) {
+      shade.setAttribute('aria-pressed', String(Number(shade.dataset.shade) === index));
     }
   }
 
@@ -2445,7 +2952,7 @@ function setupDisplaySettings() {
     status.textContent = message || color.name + ' · ' + (dark.checked ? 'Dark mode' : 'Light mode');
   }
 
-  controls.onchange = async () => {
+  controls.onchange = async event => {
     if (!profile || controls.disabled) return;
     if (busy) {
       show(profile, 'Wait for the current change to finish, then try again.');
@@ -2456,6 +2963,7 @@ function setupDisplaySettings() {
       display_color: palette.querySelector(':checked')?.value || theme.defaults.display_color,
       display_dark: dark.checked
     };
+    if (event.target.name === 'displayColor') showShade(Number(event.target.closest('label').dataset.shade));
     busy = controls.disabled = true;
     theme.use(selection);
     show(selection, 'Saving display settings…');
@@ -2477,12 +2985,27 @@ function setupDisplaySettings() {
     }
   };
 
-  return show;
+  return preferences => {
+    const index = theme.swatches.findIndex(colors => colors.some(color => color.id === preferences.display_color));
+    showShade(index < 0 ? theme.shades.indexOf('Normal') : index);
+    show(preferences);
+  };
 }
 
 function setupProfileSettings() {
   const settings = get('profileSettings');
   const showDisplaySettings = setupDisplaySettings();
+  const sections = get('profileSections');
+  function showSection(section) {
+    settings.dataset.section = section;
+    for (const button of sections.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.section === section));
+    }
+  }
+  sections.onclick = event => {
+    const button = event.target.closest('button[data-section]');
+    if (button) showSection(button.dataset.section);
+  };
   const nameForms = [...settings.querySelectorAll('[data-name]')];
   const passwordForm = get('profilePassword');
   const emailForm = get('profileEmail');
@@ -2528,10 +3051,12 @@ function setupProfileSettings() {
     profileReturn = {screen, selection: activitySelection};
     ++generation;
     screen = 'profile';
+    markAccountMenuScreen(screen);
     patrolBuildingLink.hidden = true;
     get('workspace').hidden = true;
     get('home').hidden = false;
     showDisplaySettings(profile);
+    showSection('appearance');
     for (const form of nameForms) {
       const input = form.elements[form.dataset.name];
       input.defaultValue = input.value = data[form.dataset.name] ?? '';
@@ -2642,16 +3167,33 @@ function setupAccounts() {
   get('tools').onclick = () => {
     closeMenus();
     drawer(true);
+    get('managerNavigation').querySelector('button:not([hidden])')?.focus();
   };
   get('toggleTools').onclick = () => drawer(!get('drawer').classList.contains('expanded'));
   get('drawer').querySelector('nav').addEventListener('click', () => drawer(false));
   document.addEventListener('pointerdown', event => {
-    if (!get('profiles').contains(event.target) && !patrolProfilePicker.contains(event.target)) get('profiles').open = false;
+    const inProfiles = get('profiles').contains(event.target);
+    const inPatrolPicker = patrolProfilePicker.contains(event.target);
+    if (!inProfiles && !inPatrolPicker) get('profiles').open = false;
+    if (!inProfiles && !inPatrolPicker && !event.target.closest('[aria-controls="patrolProfilePicker"]')) {
+      setPatrolPickerOpen(false);
+    }
     if (!get('drawer').contains(event.target)) drawer(false);
     if (!event.target.closest('.approval')) document.querySelector('.choices')?.remove();
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') closeMenus();
+    if (event.key !== 'Escape') return;
+    if (!patrolProfilePicker.hidden) {
+      closePatrolPickerAndRestoreFocus();
+      return;
+    }
+    const profiles = get('profiles');
+    const restoreProfileFocus = profiles.open && profiles.contains(document.activeElement);
+    const restoreToolsFocus = get('drawer').classList.contains('expanded') &&
+      get('drawer').contains(document.activeElement);
+    closeMenus();
+    if (restoreProfileFocus) profiles.querySelector('summary').focus();
+    if (restoreToolsFocus) get('toggleTools').focus();
   });
 }
 
@@ -2689,6 +3231,12 @@ function renderProfileChoices() {
     button.type = 'button';
     button.dataset.role = role;
     button.append(icon, views[role]);
+    if (activeProfile === role) {
+      button.setAttribute('aria-current', 'true');
+      const current = node('small', 'Current', 'profile-current-label');
+      current.setAttribute('aria-hidden', 'true');
+      button.append(current);
+    }
     if (!allowed) {
       button.className = 'profile-unavailable';
       button.append(node('small', pending ? 'Request pending' : 'Request access'));
@@ -2775,9 +3323,11 @@ function changeStaff(person, action, roles = null) {
   }));
 }
 
-function statusIcon(state, label, handler) {
-  const icon = node(handler ? 'button' : 'span',
-    {approved:'✓', pending:'○', changing:'●', blocked:'⊘', missing:'×'}[state], 'status-icon ' + state);
+function statusIcon(state, label, handler, mobileLabel = label) {
+  const icon = node(handler ? 'button' : 'span', '', 'status-icon ' + state);
+  const mark = node('span', {approved:'✓', pending:'○', changing:'●', blocked:'⊘', missing:'×'}[state], 'status-mark');
+  mark.setAttribute('aria-hidden', 'true');
+  icon.append(mark, node('span', mobileLabel, 'account-mobile-label'));
   icon.title = label;
   icon.setAttribute('aria-label', label);
   if (handler) icon.onclick = handler;
@@ -2820,7 +3370,7 @@ function reviewAccount(person) {
 
   get('reviewAccountName').textContent = person.full;
   get('reviewAccountEmail').textContent = person.email;
-  get('reviewRequestedRoles').textContent = person.roles.map(role => views[role]).join(', ');
+  get('reviewRequestedRoles').textContent = person.roles.map(role => views[role]).join(', ') || 'None';
   for (const box of checkboxes) box.checked = person.roles.includes(box.value);
   form.oninput = () => {
     for (const box of checkboxes) {
@@ -2842,6 +3392,7 @@ function reviewAccount(person) {
     if (busy || form.inert || profile !== reviewer || screen !== 'accounts' || !roles.length) return;
     status.hidden = true;
     form.inert = true;
+    submit.textContent = 'Approving…';
     try {
       const approved = await changeStaff(person, 'approve_with_roles', roles);
       if (!dialog.open || profile !== reviewer || screen !== 'accounts') return;
@@ -2855,6 +3406,7 @@ function reviewAccount(person) {
       status.textContent = 'Could not complete the request. Try again.';
       status.hidden = false;
     } finally {
+      submit.textContent = 'Approve account';
       form.inert = false;
     }
   };
@@ -2864,7 +3416,7 @@ function reviewAccount(person) {
 function approvalCell(cell, person) {
   cell.className = 'approval';
   if (!person.approved) {
-    cell.append(statusIcon('pending', 'Review ' + person.full, () => reviewAccount(person)));
+    cell.append(statusIcon('pending', 'Review ' + person.full, () => reviewAccount(person), 'Review account'));
     return;
   }
   cell.append(statusIcon(person.blocked ? 'blocked' : 'approved', 'Change access for ' + person.full, () => {
@@ -2875,7 +3427,7 @@ function approvalCell(cell, person) {
     choices.append(statusIcon('blocked','Block account', () => changeStaff(person,'block')),
       statusIcon('approved','Allow access', () => changeStaff(person,'approve')));
     cell.append(choices);
-  }));
+  }, person.blocked ? 'Blocked · Change access' : 'Approved · Change access'));
 }
 
 async function refreshDirectory(current) {
@@ -2893,35 +3445,50 @@ async function refreshDirectory(current) {
 }
 function renderRoleRequests(requests, error) {
   const section = node('section', '', 'role-review');
-  section.append(node('h2', 'Role requests'));
+  const heading = node('h2', 'Role requests');
+  heading.id = 'roleRequestsHeading';
+  heading.tabIndex = -1;
+  section.setAttribute('aria-labelledby', heading.id);
+  section.append(heading);
   if (error || !requests.length) {
     section.append(node('p', error ? 'Could not load role requests.' : 'No pending role requests.', 'muted'));
     return section;
   }
-  for (const request of requests) {
-    const row = node('div', '', 'role-review-row');
-    const details = node('div');
-    details.append(node('strong', request.name), node('small', views[request.role] + ' · ' + format(request.requested_at), 'muted'));
+  for (const [index, request] of requests.entries()) {
+    const row = node('article', '', 'role-review-row');
+    const details = node('div', '', 'role-review-details');
+    const role = views[request.role];
+    const date = node('time', format(request.requested_at), 'muted');
+    date.dateTime = request.requested_at;
+    details.append(node('h3', request.name), node('span', role, 'role-review-role'), date);
     const actions = node('div', '', 'role-review-actions');
-    const approve = node('button', 'Approve ' + views[request.role]);
+    const approve = node('button', 'Approve');
     const deny = node('button', 'Deny', 'secondary');
     for (const button of [approve, deny]) {
       const approving = button === approve;
       const action = approving ? 'Approve' : 'Deny';
       button.type = 'button';
-      button.setAttribute('aria-label', action + ' ' + views[request.role] + ' access for ' + request.name);
+      button.setAttribute('aria-label', action + ' ' + role + ' access for ' + request.name);
       button.onclick = async () => {
         if (busy || screen !== 'roles' || !elevated()) return;
+        const restoreFocus = document.activeElement === button;
         approve.disabled = deny.disabled = true;
+        button.textContent = approving ? 'Approving…' : 'Denying…';
         try {
           const params = {p_user_id: request.user_id, p_role: request.role};
           if (!approving) params.p_requested_at = request.requested_at;
           await save(() => client.rpc(approving ? 'approve_tracker_role' : 'deny_tracker_role', params),
-            views[request.role] + ' access ' + (approving ? 'approved' : 'denied') + ' for ' + request.name + '.');
+            role + ' access ' + (approving ? 'approved' : 'denied') + ' for ' + request.name + '.');
         } catch {
           say('Could not ' + action.toLowerCase() + ' the request. Try again.');
         } finally {
+          button.textContent = action;
           approve.disabled = deny.disabled = false;
+          if (restoreFocus && screen === 'roles' && document.activeElement === document.body) {
+            const remaining = get('directory').querySelectorAll('.role-review-row');
+            const next = remaining[Math.min(index, remaining.length - 1)]?.querySelector('button');
+            (button.isConnected ? button : next || get(heading.id))?.focus();
+          }
         }
       };
     }
@@ -2935,8 +3502,13 @@ function renderRoleRequests(requests, error) {
 
 function renderDirectory(data, accounts, requests) {
   const panel = get('directory');
-  const table = node('table');
-  const header = table.createTHead().insertRow();
+  const table = node('table', '', accounts ? 'accounts-table' : 'permissions-table');
+  const thead = table.createTHead();
+  const header = thead.insertRow();
+  // Retain table semantics when directory rows are laid out as cards.
+  table.setAttribute('role', 'table');
+  thead.setAttribute('role', 'rowgroup');
+  header.setAttribute('role', 'row');
   const columns = accounts ? {email:'Email', full:'Full name', nickname:'Nickname',
     roles:'Roles', verified:'Email confirmed', approved:'Admin confirmed'}
     : {full:'Full name', nickname:'Nickname', supervisor:'Supervisor', driver:'Driver',
@@ -2944,16 +3516,26 @@ function renderDirectory(data, accounts, requests) {
   if (!(sortField in columns)) sortField = 'full';
   for (const [key,label] of Object.entries(columns)) {
     const th = node('th');
+    th.scope = 'col';
+    th.setAttribute('role', 'columnheader');
+    if (sortField === key) th.setAttribute('aria-sort', ascending ? 'ascending' : 'descending');
     const button = node('button', label + (sortField === key ? ascending ? ' ↑' : ' ↓' : ''));
+    button.id = 'directorySort-' + key;
     button.onclick = () => {
       ascending = sortField !== key || !ascending;
       sortField = key;
       renderDirectory(data, accounts, requests);
+      get(button.id)?.focus();
     };
     th.append(button);
     header.append(th);
   }
-  if (accounts) header.append(node('th', 'Delete Account'));
+  if (accounts) {
+    const remove = node('th', 'Delete account');
+    remove.scope = 'col';
+    remove.setAttribute('role', 'columnheader');
+    header.append(remove);
+  }
   const value = person => {
     if (sortField === 'approved') return person.blocked ? 'blocked' : person.approved ? 'approved' : 'pending';
     if (sortField in views) return String(person.roles.includes(sortField));
@@ -2961,29 +3543,58 @@ function renderDirectory(data, accounts, requests) {
   };
   data.sort((a,b) => value(a).localeCompare(value(b)) * (ascending ? 1 : -1));
   const body = table.createTBody();
+  body.setAttribute('role', 'rowgroup');
   for (const person of data) {
     if (accounts && !showUnverified && !person.verified) continue;
     const row = body.insertRow();
-    if (accounts) row.insertCell().textContent = person.email;
-    row.insertCell().textContent = person.full;
-    row.insertCell().append(person.nickname ? displayName(person) : '—');
+    row.setAttribute('role', 'row');
     if (accounts) {
-      row.insertCell().textContent = person.roles.map(role => views[role]).join(', ') || 'None';
+      const email = row.insertCell();
+      email.className = 'account-email';
+      email.textContent = person.email;
+    }
+    const fullName = row.insertCell();
+    fullName.textContent = person.full;
+    const nickname = row.insertCell();
+    nickname.append(person.nickname ? displayName(person) : '—');
+    if (accounts) {
+      fullName.className = 'account-name';
+      fullName.setAttribute('role', 'rowheader');
+      nickname.className = person.nickname ? 'account-nickname' : 'account-nickname account-no-nickname';
+      if (person.nickname) nickname.prepend(node('span', 'Nickname: ', 'account-mobile-label'));
+      const roles = row.insertCell();
+      roles.className = 'account-roles';
+      roles.append(node('span', 'Roles: ', 'account-mobile-label'), person.roles.map(role => views[role]).join(', ') || 'None');
+      const emailStatus = row.insertCell();
+      const accessStatus = row.insertCell();
       if (!person.verified) {
-        row.insertCell().append(statusIcon('missing','Email unconfirmed'));
-        row.insertCell().append(statusIcon('missing','Waiting for email confirmation'));
+        emailStatus.append(statusIcon('missing','Email unconfirmed'));
+        accessStatus.append(statusIcon('missing','Waiting for email confirmation', null, 'Approval unavailable'));
       } else {
-        row.insertCell().append(person.email_change_pending
+        emailStatus.append(person.email_change_pending
           ? statusIcon('changing','New email awaiting confirmation')
           : statusIcon('approved','Email confirmed'));
-        approvalCell(row.insertCell(), person);
+        approvalCell(accessStatus, person);
       }
-      const remove = node('button', 'Delete Account', 'delete-account');
+      const remove = node('button', 'Delete account', 'delete-account');
       remove.type = 'button';
       remove.setAttribute('aria-label', 'Delete Account for ' + person.email);
       remove.onclick = () => deleteAccount(person);
-      row.insertCell().append(remove);
+      const actions = row.insertCell();
+      actions.className = 'account-delete';
+      actions.append(remove);
+      for (const cell of row.cells) {
+        if (cell !== fullName) cell.setAttribute('role', 'cell');
+      }
     } else {
+      fullName.setAttribute('role', 'rowheader');
+      fullName.className = 'permission-name';
+      if (person.roles.includes('supervisor')) {
+        fullName.append(node('small', 'Supervisor includes the other roles.', 'permission-inherited'));
+      }
+      nickname.setAttribute('role', 'cell');
+      nickname.className = 'permission-nickname';
+      if (!person.nickname) nickname.classList.add('permission-no-nickname');
       for (const role of ['supervisor','driver','patrol','post']) {
         const box = node('input');
         box.type = 'checkbox';
@@ -3003,23 +3614,54 @@ function renderDirectory(data, accounts, requests) {
           if (!confirm('You are ' + change + '\n\nAre you sure you want to make this change?')) return;
           changeStaff(person, 'roles', [...roles]);
         };
-        row.insertCell().append(box);
+        const cell = row.insertCell();
+        cell.setAttribute('role', 'cell');
+        const label = node('label', '', 'permission-toggle');
+        label.append(box, node('span', views[role], 'permission-role-label'));
+        cell.append(label);
       }
     }
   }
   panel.replaceChildren();
   if (!accounts) panel.append(renderRoleRequests(requests?.data ?? [], requests?.error));
   if (accounts) {
-    const filter = node('label');
+    const filter = node('label', '', 'accounts-filter');
     const box = node('input');
+    box.id = 'includeUnverifiedAccounts';
     box.type = 'checkbox';
     box.checked = showUnverified;
     box.onchange = () => {
       showUnverified = box.checked;
       renderDirectory(data, accounts, requests);
+      get(box.id)?.focus();
     };
-    filter.append(box, ' Include accounts awaiting email confirmation');
+    filter.append(box, 'Include accounts awaiting email confirmation');
     panel.append(filter);
+  }
+  if (body.rows.length) {
+    const sort = node('div', '', 'directory-sort');
+    const field = node('label', 'Sort by');
+    const select = node('select');
+    select.id = 'permissionSortField';
+    for (const [key, label] of Object.entries(columns)) select.add(new Option(label, key, false, key === sortField));
+    select.onchange = () => {
+      sortField = select.value;
+      ascending = true;
+      renderDirectory(data, accounts, requests);
+      get(select.id)?.focus();
+    };
+    const direction = node('button', ascending ? '↑' : '↓', 'secondary');
+    direction.id = 'permissionSortDirection';
+    direction.type = 'button';
+    direction.setAttribute('aria-label', ascending ? 'Ascending, change to descending' : 'Descending, change to ascending');
+    direction.onclick = () => {
+      ascending = !ascending;
+      renderDirectory(data, accounts, requests);
+      get(direction.id)?.focus();
+    };
+    field.append(select);
+    sort.append(field, direction);
+    panel.append(sort);
   }
   panel.append(body.rows.length ? table : node('p', 'No matching accounts yet.'));
 }

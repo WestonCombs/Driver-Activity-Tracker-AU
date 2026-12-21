@@ -4,6 +4,8 @@ export function setupMessenger(rpc, openCompletedJob) {
   const content = get('Content');
   const status = get('Status');
   const jobs = get('Jobs');
+  const launch = get('Launch');
+  const viewport = window.visualViewport;
   let profile, thread, file, searching, people = [], flags = {}, revision = 0;
   let drafts = new Map();
   let sending = false;
@@ -36,10 +38,20 @@ export function setupMessenger(rpc, openCompletedJob) {
     const nickname = person?.profile?.nickname;
     return nickname && nickname !== full ? full + ' (' + nickname + ')' : full;
   };
-  function minimize() {
+  function fitViewport() {
+    if (panel.hidden || !viewport) return;
+    panel.style.setProperty('--messenger-visible-height', viewport.height + 'px');
+    const inset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+    panel.style.setProperty('--messenger-keyboard-inset', inset + 'px');
+  }
+  viewport?.addEventListener('resize', fitViewport);
+  viewport?.addEventListener('scroll', fitViewport);
+
+  function minimize(restoreFocus = false) {
     panel.hidden = true;
-    get('Launch').hidden = !profile;
+    launch.hidden = !profile;
     ++revision;
+    if (restoreFocus && profile) launch.focus();
   }
   function showRows(items) {
     clearContent();
@@ -48,17 +60,20 @@ export function setupMessenger(rpc, openCompletedJob) {
       row.type = 'button';
       const details = make('span','');
       details.append(make('strong',item.title),make('small',item.subtitle));
-      row.append(make('span',item.job ? '▣' : item.title.slice(0,1),'messenger-avatar'),details);
+      const avatar = make('span', item.job ? '▣' : item.title.slice(0, 1), 'messenger-avatar');
+      avatar.setAttribute('aria-hidden', 'true');
+      row.append(avatar, details);
       row.onclick = () => {
         thread = item;
         searching = false;
         file = null;
         get('Text').value = drafts.get(key(item)) || '';
+        get('Minimize').focus();
         render();
       };
       content.append(row);
     }
-    if (!items.length) content.append(make('p','No conversations found.'));
+    if (!items.length) content.append(make('p', searching ? 'No staff match your search.' : 'No conversations yet.', 'messenger-empty'));
   }
   function showSearch() {
     const query = get('Search').value.trim().toLowerCase();
@@ -70,6 +85,7 @@ export function setupMessenger(rpc, openCompletedJob) {
     if (panel.hidden || !profile) return;
     status.textContent = '';
     clearContent();
+    content.setAttribute('aria-busy', 'true');
     try {
       flags = await call('flags');
       if (revision !== current) return;
@@ -80,7 +96,9 @@ export function setupMessenger(rpc, openCompletedJob) {
       }
       jobs.disabled = !flags.direct;
       const inbox = !thread && !searching;
-      get('Filters').hidden = !inbox;
+      get('Filters').hidden = !inbox || !flags.direct;
+      content.setAttribute('aria-label', inbox ? 'Conversations' : searching ? 'Staff results' : 'Message history');
+      content.classList.toggle('messenger-history', Boolean(thread));
       get('Back').hidden = inbox;
       get('New').hidden = !inbox || !flags.direct;
       get('SearchLabel').hidden = !searching;
@@ -145,23 +163,46 @@ export function setupMessenger(rpc, openCompletedJob) {
           content.append(bubble);
         }
         content.scrollTop = content.scrollHeight;
-        if (thread.job && !messages.length) {
-          status.textContent = 'No communications were made during this job.';
+        if (!messages.length) {
+          content.append(make('p', thread.job ? 'No messages for this job.' : 'No messages yet.', 'messenger-empty'));
         }
         if (file && flags.files) status.textContent = 'Attached ' + file.name;
       }
     } catch (error) {
       if (revision === current) status.textContent = error.message;
+    } finally {
+      if (revision === current) content.removeAttribute('aria-busy');
     }
   }
-  get('Launch').onclick = () => {
+  launch.onclick = () => {
     panel.hidden = false;
-    get('Launch').hidden = true;
+    launch.hidden = true;
+    fitViewport();
+    get('Minimize').focus();
     render();
   };
-  get('Minimize').onclick = minimize;
-  get('Back').onclick = () => { thread=null; searching=false; file=null; render(); };
-  get('New').onclick = () => { searching=true; get('Search').value=''; render(); };
+  get('Minimize').onclick = () => minimize(true);
+  panel.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      minimize(true);
+    }
+  });
+  get('Back').onclick = () => {
+    thread = null;
+    searching = false;
+    file = null;
+    get('Minimize').focus();
+    render();
+  };
+  get('New').onclick = () => {
+    searching = true;
+    const search = get('Search');
+    search.value = '';
+    get('SearchLabel').hidden = false;
+    search.focus();
+    render();
+  };
   get('Search').oninput = showSearch;
   get('JobLink').onclick = () => {
     if (!thread?.job || !thread.completed) return;
@@ -208,7 +249,7 @@ export function setupMessenger(rpc, openCompletedJob) {
   let swipe;
   get('Bar').addEventListener('touchstart',event=>{ swipe=event.touches[0].clientY; },{passive:true});
   get('Bar').addEventListener('touchend',event=>{
-    if (event.changedTouches[0].clientY-swipe>55) minimize();
+    if (event.changedTouches[0].clientY-swipe>55) minimize(true);
   });
   return account => {
     profile=account;
