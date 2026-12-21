@@ -584,6 +584,7 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   const preview = elevated() && role !== 'operations';
   const operator = role === 'operations';
   get('workspace').hidden = false;
+  get('workspace').dataset.screen = screen;
   get('screen').textContent = screens[screen];
   get('home').hidden = screen === (operator ? 'glance' : role);
   get('recentMenu').hidden = false;
@@ -1182,7 +1183,7 @@ function eventDetails(job) {
 }
 
 function sheet(jobs, hasNext) {
-  const table = activityTable(['', 'Time Created', 'Details', 'Assigned to', 'Status'], 'compact-table');
+  const table = activityTable(['', 'Created', 'Details', 'Assignee', 'Status'], 'compact-table');
   table.tHead.rows[0].cells[0].setAttribute('aria-label', 'Event details');
   const body = table.createTBody();
   for (const job of jobs) {
@@ -1198,8 +1199,8 @@ function sheet(jobs, hasNext) {
     context.append(destination ? destination + ' ' : '', '(', jobPerson(job, job.kind !== 'request' && Boolean(job.driver)), ')');
     service.append(context);
     row.insertCell().append(jobAssignees(job));
-    row.insertCell().append(badge(job, job.status + ' - ' +
-      time(job.completed_at || job.claimed_at || job.created_at)));
+    row.insertCell().append(badge(job),
+      node('small', time(job.completed_at || job.claimed_at || job.created_at), 'muted'));
     const expanded = body.insertRow();
     expanded.id = 'event-details-' + job.id;
     const cell = expanded.insertCell();
@@ -1221,8 +1222,8 @@ function sheet(jobs, hasNext) {
     updateToggle();
   }
   const wrap = node('div', '', 'sheet');
-  wrap.append(table);
-  if (!jobs.length) wrap.append(node('p', 'No activity for this selection.'));
+  if (jobs.length) wrap.append(table);
+  else wrap.append(node('p', 'No activity for this selection.', 'empty-state'));
   appendPaging(wrap, page, hasNext);
   return wrap;
 }
@@ -1289,9 +1290,12 @@ function detailedSheet(jobs, counts, hasNext) {
     values[activityColumns.indexOf('Status')] = badge(job);
     for (const value of values) row.insertCell().append(value);
   }
-  scroll.append(table);
-  wrap.append(scroll);
-  if (!jobs.length) wrap.append(node('p', 'No activity for this selection.'));
+  if (jobs.length) {
+    scroll.append(table);
+    wrap.append(scroll);
+  } else {
+    wrap.append(node('p', 'No activity for this selection.', 'empty-state'));
+  }
   appendPaging(wrap, page, hasNext);
   return wrap;
 }
@@ -1494,7 +1498,7 @@ async function refreshRecent(current) {
     records.append(card);
     if (job.id === target?.id) focusedJob = card;
   }
-  if (!jobs.length) records.append(node('p', 'No jobs were completed this week.', 'muted'));
+  if (!jobs.length) records.append(node('p', 'No jobs were completed this week.', 'empty-state'));
   appendPaging(records, page, hasNext);
   if (target) {
     if (focusedJob) {
@@ -1762,7 +1766,7 @@ async function refresh() {
     }
   }
   if (!visible.length) records.append(node('p', viewRole === 'patrol' && access.data.patrol_post_id == null
-    ? 'Choose a building to see its requests.' : isMobile ? 'No requests are waiting.' : 'You have no open requests.', 'muted'));
+    ? 'Choose a building to see its requests.' : isMobile ? 'No requests are waiting.' : 'You have no open requests.', 'empty-state'));
   updateJobTimers();
 }
 
