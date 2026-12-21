@@ -1,4 +1,4 @@
-export function setupMessenger(rpc) {
+export function setupMessenger(rpc, openCompletedJob) {
   const get = name => document.getElementById('messenger' + name);
   const panel = document.getElementById('messenger');
   const content = get('Content');
@@ -80,14 +80,18 @@ export function setupMessenger(rpc) {
       }
       jobs.disabled = !flags.direct;
       const inbox = !thread && !searching;
-      get('Settings').hidden = !inbox || profile.role !== 'admin';
-      get('DirectEnabled').checked = flags.direct;
-      get('FilesEnabled').checked = flags.files;
       get('Filters').hidden = !inbox;
       get('Back').hidden = inbox;
       get('New').hidden = !inbox || !flags.direct;
       get('SearchLabel').hidden = !searching;
-      get('Title').textContent = thread?.title || (searching ? 'New message' : 'Messages');
+      const title = thread?.title || (searching ? 'New message' : 'Messages');
+      const linked = Boolean(thread?.job && thread.completed);
+      get('Title').textContent = title;
+      get('Title').hidden = linked;
+      get('JobLink').textContent = title;
+      get('JobLink').hidden = !linked;
+      get('Participants').hidden = !thread?.job || !thread.participants?.length;
+      get('Participants').textContent = thread?.participants?.join(', ') || '';
       get('Compose').hidden = !thread || Boolean(thread.completed);
       get('Plus').hidden = !flags.files;
       if (searching || (inbox && flags.direct)) {
@@ -102,6 +106,7 @@ export function setupMessenger(rpc) {
         showRows([
           ...direct.map(item => ({id:item.peer,title:name(people.find(person=>person.id===item.peer)),subtitle:item.body || 'Attachment'})),
           ...history.map(job=>({id:job.id,job:true,title:job.title,completed:job.status==='Complete',
+            completedAt:job.completed_at || job.created_at, participants:job.participants,
             subtitle:job.completed_at ? 'Finished ' + time(job.completed_at) : '● Active'}))
         ]);
       } else {
@@ -112,8 +117,10 @@ export function setupMessenger(rpc) {
           thread.job ? rpc('transport_notes',{p_id:thread.id}) : {data:[]}
         ]);
         if (revision !== current) return;
-        for (const message of [...chat,...attachments,...(transport.data||[])].sort(
-          (a,b)=>new Date(a.created_at)-new Date(b.created_at))) {
+        if (transport.error) throw new Error(transport.error.message);
+        const messages = [...chat,...attachments,...(transport.data||[])].sort(
+          (a,b)=>new Date(a.created_at)-new Date(b.created_at));
+        for (const message of messages) {
           const mine = message.mine || message.sender === profile.id;
           const bubble = make('article','','messenger-bubble'+(mine?' messenger-mine':''));
           const author = mine ? 'You' : message.author || (message.audience ? 'Supervisor' : thread.job
@@ -138,6 +145,9 @@ export function setupMessenger(rpc) {
           content.append(bubble);
         }
         content.scrollTop = content.scrollHeight;
+        if (thread.job && !messages.length) {
+          status.textContent = 'No communications were made during this job.';
+        }
         if (file && flags.files) status.textContent = 'Attached ' + file.name;
       }
     } catch (error) {
@@ -153,17 +163,11 @@ export function setupMessenger(rpc) {
   get('Back').onclick = () => { thread=null; searching=false; file=null; render(); };
   get('New').onclick = () => { searching=true; get('Search').value=''; render(); };
   get('Search').oninput = showSearch;
-  for (const [name,param] of [['DirectEnabled','p_direct'],['FilesEnabled','p_files']]) {
-    get(name).onchange = async event => {
-      try {
-        await call('settings',{[param]:event.target.checked});
-        await render();
-      } catch (error) {
-        event.target.checked = !event.target.checked;
-        status.textContent = error.message;
-      }
-    };
-  }
+  get('JobLink').onclick = () => {
+    if (!thread?.job || !thread.completed) return;
+    minimize();
+    openCompletedJob(thread);
+  };
   jobs.onchange = render;
   get('Text').oninput = () => { if (thread) drafts.set(key(thread),get('Text').value); };
   get('Plus').onclick = () => get('File').click();

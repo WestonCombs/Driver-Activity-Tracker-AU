@@ -15,7 +15,6 @@
           <p id="screen" tabindex="-1">Staff sign-in</p>
           <button type="button" id="patrolBuildingLink" aria-label="Choose patrol building" aria-controls="patrolProfilePicker" aria-expanded="false" hidden>Choose building</button>
         </div>
-        <button type="button" id="openShiftRoster" hidden>Shift Roster</button>
       </div>
       <section id="patrolProfilePicker" aria-label="Patrol buildings" hidden>
         <div class="patrol-picker-header">
@@ -42,6 +41,7 @@
       <div class="menu-panel">
         <button id="tools" hidden>Manager tools</button>
         <button type="button" id="recentMenu" class="secondary" hidden>Recent requests</button>
+        <button type="button" id="openShiftRoster" class="secondary" hidden>Shift Roster</button>
         <button type="button" id="manageProfile" class="secondary" hidden>Settings</button>
         <button type="button" id="logout" class="secondary">Sign out</button>
       </div>
@@ -402,17 +402,14 @@
   <div id="messengerBar">
     <button id="messengerBack" type="button" aria-label="Back">←</button>
     <strong id="messengerTitle">Messages</strong>
+    <button id="messengerJobLink" type="button" hidden></button>
     <button id="messengerNew" type="button" aria-label="New direct message">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H4v16h16v-8M9 15l1-4L19 2l3 3-9 9Z"/></svg>
     </button>
     <button id="messengerMinimize" type="button" aria-label="Minimize messages">⌄</button>
   </div>
   <div id="messengerFilters"><strong>Show:</strong> <label><input id="messengerJobs" type="checkbox" checked> Jobs</label></div>
-  <fieldset id="messengerSettings" hidden>
-    <legend>Messaging settings</legend>
-    <label><input id="messengerDirectEnabled" type="checkbox"> Direct messages</label>
-    <label><input id="messengerFilesEnabled" type="checkbox"> File sharing</label>
-  </fieldset>
+  <p id="messengerParticipants" hidden></p>
   <label id="messengerSearchLabel" hidden>Find staff<input id="messengerSearch" type="search" placeholder="First name, last name or nickname"></label>
   <div id="messengerContent"></div>
   <p id="messengerStatus" role="status"></p>

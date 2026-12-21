@@ -79,12 +79,6 @@ button:disabled { opacity: .6; cursor: default; }
 .entry-actions { display: flex; align-items: center; gap: 12px; }
 .entry-actions button { flex: none; }
 #officerLocationDialog .entry-actions { flex-wrap: wrap; }
-#openShiftRoster {
-  margin-top: 9px;
-  min-height: 36px;
-  padding: 5px 12px;
-  font-size: .9rem;
-}
 #reportDutyDialog .entry-actions { margin-top: 18px; flex-wrap: wrap; }
 #shiftRoster { margin: 20px 0; }
 #rosterShift { margin: 0 0 16px; font-weight: 600; }
@@ -800,10 +794,14 @@ header button, #profiles summary { border-color: currentColor; }
   display: flex; gap: 6px; align-items: center; padding: 8px;
   background: var(--accent); color: var(--on-accent); touch-action: pan-x;
 }
-#messengerTitle { flex: 1; overflow-wrap: anywhere; }
+#messengerTitle, #messengerJobLink { flex: 1; overflow-wrap: anywhere; }
+#messengerJobLink { min-width: 0; border: 0; text-align: left; text-decoration: underline; font-weight: 700; }
 #messengerLaunch svg, #messengerNew svg { vertical-align: middle; }
 #messengerBar button { background: transparent; color: inherit; }
-#messengerFilters, #messengerSearchLabel, #messengerSettings { padding: 6px 10px; margin: 0; }
+#messengerFilters, #messengerSearchLabel, #messengerParticipants { padding: 6px 10px; margin: 0; }
+#messengerParticipants { overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
+#messengerStatus:empty { display: none; }
+#messengerStatus:not(:empty) { padding: 8px; }
 #messengerFilters label { display: inline-flex; align-items: center; gap: 4px; }
 #messenger input[type="checkbox"] { width: auto; min-height: 0; }
 #messengerContent { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
