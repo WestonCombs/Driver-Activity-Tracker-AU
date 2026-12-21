@@ -18,7 +18,7 @@ language plpgsql security definer set search_path = '' as $$
 declare
   account_key text := case when p_account_id is null then null else 'account:' || p_account_id::text end;
   recipient_key text := 'recipient:' || p_email_digest;
-  current_time timestamptz := clock_timestamp();
+  v_now timestamptz := clock_timestamp();
   account_count integer := 0;
   recipient_count integer := 0;
 begin
@@ -33,23 +33,23 @@ begin
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(recipient_key, 0));
 
   delete from tracker_private.auth_email_rate_events
-    where sent_at <= current_time - interval '30 minutes';
+    where sent_at <= v_now - interval '30 minutes';
 
   if account_key is not null then
     select count(*) into account_count from tracker_private.auth_email_rate_events
-      where rate_key = account_key and sent_at > current_time - interval '30 minutes';
+      where rate_key = account_key and sent_at > v_now - interval '30 minutes';
   end if;
   select count(*) into recipient_count from tracker_private.auth_email_rate_events
-    where rate_key = recipient_key and sent_at > current_time - interval '30 minutes';
+    where rate_key = recipient_key and sent_at > v_now - interval '30 minutes';
 
   if account_count >= 3 or recipient_count >= 3 then
     return false;
   end if;
 
   if account_key is not null then
-    insert into tracker_private.auth_email_rate_events(rate_key, sent_at) values (account_key, current_time);
+    insert into tracker_private.auth_email_rate_events(rate_key, sent_at) values (account_key, v_now);
   end if;
-  insert into tracker_private.auth_email_rate_events(rate_key, sent_at) values (recipient_key, current_time);
+  insert into tracker_private.auth_email_rate_events(rate_key, sent_at) values (recipient_key, v_now);
   return true;
 end $$;
 
