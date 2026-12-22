@@ -151,6 +151,8 @@ Apply [shift-roster.sql](supabase/shift-roster.sql) after the officer work locat
 
 Apply [display-settings.sql](supabase/display-settings.sql) after the building self-assignment migration. Deploy the updated Worker before deploying the frontend, including `theme.js`. In **Settings → Display settings**, choose a color and dark mode. The app saves each change to the signed-in account. Before sign-in, the app uses light mode from 7:00 AM through 7:00 PM and dark mode from 7:01 PM through 6:59 AM, using the device’s local time.
 
+Apply [selected-profile.sql](supabase/selected-profile.sql) after the display settings migration and deploy the updated Worker before deploying the frontend. The account remembers the role chosen in the profile picker across refreshes and sign-ins on any device. If access to that role changes, the app opens the account’s default role.
+
 ## Enable custom option order
 
 Apply [option-order.sql](supabase/option-order.sql) and deploy the updated gateway Worker before deploying the frontend. In **Dashboard Configuration**, supervisors and admins can drag items or use Alt + Up and Alt + Down. Staff dropdowns follow the saved order. Driver and Foot Patrol / Firewatch filter the same action list, so moving a shared action can affect both. New options appear at the end.
@@ -162,3 +164,8 @@ Apply [supervisor-activity.sql](supabase/supervisor-activity.sql) after the buil
 Apply [transport-messenger.sql](supabase/transport-messenger.sql) after supervisor activities. It adds **Transport individual to office** and the messenger. Deploy the updated gateway before the frontend. File sharing stores attachments up to 512 KB in Supabase.
 
 Apply [job-chat-and-recent-requests.sql](supabase/job-chat-and-recent-requests.sql) after the transport migration and before deploying the updated frontend. It disables direct messages and file sharing. To enable either feature later, set its `direct` or `files` flag in the private database configuration `tracker_private.messenger_flags` using the Supabase SQL Editor.
+
+
+## Enable Supervisor assistance dispatch
+
+Apply [supervisor-assistance.sql](supabase/supervisor-assistance.sql) after the shift roster, supervisor activity, and job chat migrations. Deploy the gateway Worker, then the frontend. New **Supervisor assistance** requests appear in the **Supervisor requests** queue on **At a Glance**. The claiming supervisor can request Driver support and can request Foot Patrol / Firewatch when the officer submitted the request from a building-classified work location. Foot Patrol requests go to responders assigned to that building. The officer can track each responder from the original request, which completes after all requested roles finish.

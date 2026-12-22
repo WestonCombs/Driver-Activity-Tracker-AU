@@ -184,6 +184,8 @@ button:disabled { opacity: .6; cursor: default; }
 }
 .driver-item > .job-notes { margin: 0; }
 .muted { color: var(--muted); }
+.job-self-name { color: var(--info-ink); font-weight: 400; }
+.job-self-name .inline-link { color: inherit; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 th, td { text-align: left; vertical-align: top; padding: 9px 5px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .compact-table th:first-child { width: 48px; }
@@ -1015,6 +1017,10 @@ header button, #profiles summary { border-color: currentColor; }
 .messenger-launch-label { display: none; }
 #messengerBar button { background: transparent; color: inherit; }
 #messengerBar button:not(#messengerJobLink) { flex: none; width: 44px; padding: 0; display: grid; place-items: center; }
+#messengerBar #messengerBack {
+  background: color-mix(in srgb, var(--on-accent) 20%, var(--accent));
+  border-color: currentColor;
+}
 #messengerFilters, #messengerSearchLabel, #messengerParticipants { padding: 6px 10px; margin: 0; }
 #messengerParticipants { overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
 #messengerStatus:empty { display: none; }
@@ -1050,6 +1056,14 @@ header button, #profiles summary { border-color: currentColor; }
   border: 0; border-top: 1px solid var(--line); border-radius: 0;
 }
 #messengerPlus { flex: none; width: 44px; padding-inline: 0; }
+#messengerSend { flex: none; width: 44px; padding: 0; display: grid; place-items: center; }
+#messengerSend::before {
+  content: "";
+  width: 24px;
+  height: 24px;
+  background: currentColor;
+  mask: url("./icons/messenger-send.png") center / contain no-repeat;
+}
 #messengerText { flex: 1; min-width: 0; margin: 0; background: var(--surface-soft); }
 #transportFields input[type="checkbox"], #transportConfig input[type="checkbox"] { display: inline; width: auto; min-height: 0; }
 
@@ -1089,7 +1103,7 @@ html { scroll-padding-top: 100px; }
 }
 #transportFields legend, #transportConfig legend { font-weight: 650; }
 #optionManager { margin-top: 12px; }
-#profileSettings, #activityFilters, #directory, #auditPanel, #records:has(> h3:first-child) { margin-top: 16px; }
+#profileSettings, #activityFilters, #directory, #auditPanel, #supervisorRequests, #records:has(> h3:first-child) { margin-top: 16px; }
 .activity-totals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .activity-total { padding: 10px; border-radius: var(--control-radius); overflow-wrap: anywhere; }
 .activity-total strong { font-variant-numeric: tabular-nums; }
