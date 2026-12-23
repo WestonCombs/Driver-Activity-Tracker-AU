@@ -108,12 +108,31 @@ button:disabled { opacity: .6; cursor: default; }
 .pending { background: #ffda66; color: #352300; }
 .in-progress { background: #1958a6; color: white; }
 .complete { background: #15643b; color: white; }
+.revoked { background: #a22c43; color: white; }
+.officer-request-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.officer-request-header > div { min-width: 0; }
+.officer-request-help { position: relative; flex: none; }
+.officer-request-help > summary { display: grid; place-items: center; width: 44px; height: 44px; list-style: none; border-radius: 50%; }
+.officer-request-help > summary::-webkit-details-marker { display: none; }
+.officer-help-icon { display: grid; place-items: center; width: 34px; height: 34px; background: #2196ed; color: #e3f2fd; border-radius: 50%; font: 900 28px/1 Arial, sans-serif; }
+.officer-request-help > summary:hover .officer-help-icon, .officer-request-help[open] .officer-help-icon { background: #1379bd; }
+.officer-help-panel { display: grid; gap: 3px; width: max-content; max-width: calc(100vw - 50px); }
+.officer-help-panel button { background: transparent; border: 0; color: var(--ink); text-align: left; }
+.officer-help-panel button:not(:disabled):hover { background: var(--accent-tint); }
+.officer-help-panel .officer-revoke, .completed-job .revoked-history { color: var(--danger-ink); }
+.officer-help-panel .officer-confirm-response, .response-confirmation { color: var(--success-ink); }
+.response-confirmation .inline-link { color: inherit; }
 .item p { margin: 8px 0; overflow-wrap: anywhere; }
 .entry-actions { display: flex; align-items: center; gap: 12px; }
 .entry-actions button { flex: none; }
 #officerLocationDialog .entry-actions { flex-wrap: wrap; }
 #reportDutyDialog .job-dialog-actions { margin-top: 14px; }
 .entry-help { margin: -8px 0 16px; font-size: .875rem; }
+.additional-activity-jobs { list-style: none; padding: 0; margin: 12px 0 16px; max-height: min(38dvh, 280px); overflow-y: auto; }
+.additional-activity-jobs li { padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid #1958a6; border-radius: 8px; }
+.additional-activity-jobs li + li { margin-top: 8px; }
+.additional-activity-jobs .muted { margin-top: 4px; }
+#additionalActivityDialog .job-dialog-actions { flex-wrap: wrap; }
 #shiftRoster { margin: 20px 0; }
 .roster-overview {
   padding: 16px; margin-bottom: 14px; border: 1px solid var(--line);
@@ -266,6 +285,8 @@ th, td { text-align: left; vertical-align: top; padding: 9px 5px; border-bottom:
 .activity-row-pending { background: var(--warning-tint); }
 .activity-row-in-progress { background: var(--info-tint); }
 .activity-row-complete { background: var(--success-tint); }
+.activity-row-revoked { background: color-mix(in srgb, var(--danger-ink) 11%, var(--surface)); }
+.activity-totals:has(.activity-row-revoked) { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
 summary { cursor: pointer; }
 small { display: block; font-size: .9rem; }
 @media(max-width: 440px) {
@@ -1017,7 +1038,7 @@ header button, #profiles summary { border-color: currentColor; }
 .messenger-launch-label { display: none; }
 #messengerBar button { background: transparent; color: inherit; }
 #messengerBar button:not(#messengerJobLink) { flex: none; width: 44px; padding: 0; display: grid; place-items: center; }
-#messengerBar #messengerBack {
+#messengerBar :is(#messengerBack, #messengerMinimize) {
   background: color-mix(in srgb, var(--on-accent) 20%, var(--accent));
   border-color: currentColor;
 }

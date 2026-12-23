@@ -7,7 +7,7 @@ const screens = { post: 'Service Requests', driver: 'Driver Activity', patrol: '
   details: 'More Details', roster: 'Shift Roster', accounts: 'Manage Users Accounts', roles: 'Manage Account Permissions', options: 'Dashboard Configuration', audit: 'Audit Log', recent: 'Recent requests' };
 const statuses = { Pending: 'pending', 'In progress': 'in-progress', Complete: 'complete' };
 const activityColumns = ['ID', 'Type', 'Requested by', 'Location', 'Service / Action',
-  'Assigned to', 'Status', 'Requested / Started', 'Claimed', 'Completed', 'Duration', 'Notes'];
+  'Assigned to', 'Status', 'Requested / Started', 'Claimed', 'Response confirmed', 'Completed', 'Duration', 'Notes'];
 const newestFirst = (a, b) => new Date(b.created_at) - new Date(a.created_at) || b.id - a.id;
 const get = id => document.getElementById(id);
 const entry = get('entry');
@@ -16,9 +16,11 @@ const { title, location, building, notes } = Object.fromEntries(
 );
 const officerLocationDialog = get('officerLocationDialog');
 const reportDutyDialog = get('reportDutyDialog');
+const additionalActivityDialog = get('additionalActivityDialog');
 // A local option value that cannot collide with job names stored in PostgreSQL.
 const dutyAction = '\u0000report-for-duty';
-let staffHasActivity = false;
+let staffHasJobs = false;
+let checkingActivityStart = false;
 let officerLocation;
 let restoreOfficerLocationOnLoad = false;
 const say = (message, success = false) => {
@@ -45,6 +47,7 @@ let pendingActivityDate;
 let supervisorActivityKey;
 let recentWeek;
 let recentJob;
+let recentErrorNotice = '';
 
 function dateKey(date) {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
@@ -245,17 +248,11 @@ function syncEntryOptions() {
 
 function syncStaffEntryMode() {
   const staff = viewRole === 'post' || mobile(viewRole);
-  const activityInProgress = mobile(viewRole) && staffHasActivity;
+  const activityInProgress = mobile(viewRole) && staffHasJobs;
   const help = get('activityEntryHelp');
   help.hidden = !activityInProgress;
   if (activityInProgress) title.setAttribute('aria-describedby', help.id);
   else title.removeAttribute('aria-describedby');
-  if (staff) {
-    for (const option of title.options) {
-      option.disabled = activityInProgress && option.value !== '' && option.value !== dutyAction;
-    }
-    if (title.selectedOptions[0]?.disabled) title.value = '';
-  }
   const reporting = staff && title.value === dutyAction;
   notes.closest('label').hidden = reporting;
   if (staff) get('submitJob').textContent = reporting ? 'Report for Duty'
@@ -769,6 +766,8 @@ function markAccountMenuScreen(currentScreen) {
 }
 
 async function showView(role, nextScreen = role === 'operations' ? 'glance' : role, selection = currentSelection(), job) {
+  if (additionalActivityDialog.open) additionalActivityDialog.close('no');
+  clearRecentHistoryError();
   closeProfileSettings();
   patrolBuildingLink.hidden = role !== 'patrol';
   const keepEntry = role === viewRole && (nextScreen === 'recent' || screen === 'recent');
@@ -817,7 +816,7 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   exportButton.hidden = screen !== 'details';
   (mobile(role) ? get('records') : get('entryPosition')).after(entry);
   entry.hidden = screen !== 'post';
-  staffHasActivity = false;
+  staffHasJobs = false;
   if (!keepEntry) {
     entry.reset();
     restoreOfficerLocationOnLoad = role === 'post';
@@ -880,6 +879,39 @@ async function reportForDuty() {
     syncStaffEntryMode();
     syncLocation();
   }
+}
+
+async function confirmAdditionalActivity(role, person, activity) {
+  // Check the latest assignments, not just the last dashboard refresh.
+  const query = client.from('jobs').select('id,title,location,building,claimed_at,patrol_claimed_at')
+    .eq('status', 'In progress').order('created_at').order('id');
+  if (role === 'patrol') {
+    query.eq('patrol_session', person.session_id).is('patrol_finished_at', null);
+  } else {
+    query.or('driver_session.eq.' + person.session_id + ',and(driver_session.is.null,driver.eq.' + person.id + ')')
+      .is('driver_finished_at', null);
+  }
+  const {data: jobs, error} = await query;
+  if (profile !== person || viewRole !== role || screen !== role || title.value !== activity) return false;
+  if (error) {
+    say('Could not check your current jobs. Try starting the activity again.');
+    return false;
+  }
+  if (!jobs.length) return true;
+  get('additionalActivityName').textContent = activity;
+  get('additionalActivityJobs').replaceChildren(...jobs.map(job => {
+    const item = node('li');
+    item.append(node('strong', job.title));
+    const started = role === 'patrol' ? job.patrol_claimed_at : job.claimed_at;
+    const details = [where(job), started ? 'Started ' + time(started) : ''].filter(Boolean).join(' · ');
+    if (details) item.append(node('div', details, 'muted'));
+    return item;
+  }));
+  additionalActivityDialog.returnValue = '';
+  return new Promise(resolve => {
+    additionalActivityDialog.addEventListener('close', () => resolve(additionalActivityDialog.returnValue === 'yes'), {once: true});
+    additionalActivityDialog.showModal();
+  });
 }
 
 const rosterDateTimeFormat = new Intl.DateTimeFormat(undefined, {
@@ -986,6 +1018,7 @@ async function refreshShiftRoster(current) {
 }
 
 function badge(job, label = job.status) {
+  if (job.revoked_at) return node('span', 'Revoked', 'tag revoked');
   return node('span', label, 'tag ' + job.status.toLowerCase().replace(' ', '-'));
 }
 
@@ -1015,7 +1048,9 @@ function jobPerson(job, assigned = Boolean(job.driver)) {
 }
 
 function jobAssignees(job) {
-  if (supervisorRequest(job)) return job.supervisor_name || 'Unassigned';
+  if (supervisorRequest(job)) return [job.supervisor_name || 'Unassigned',
+    ...(job.patrol_requested_at ? [job.patrol_name || 'Unassigned'] : []),
+    ...(job.assistance_requested_at ? [jobPerson(job, true)] : [])].join(' / ');
   if (job.dispatch_role === 'supervisor') return jobPerson(job);
   if (job.dispatch_role !== 'patrol') return jobPerson(job, true);
   const names = node('span');
@@ -1053,13 +1088,30 @@ function timeButton(label, timestamp) {
 
 const jobStartLabel = job => job.kind === 'request' ? 'Requested' : 'Started';
 
+function responseSlots(job) {
+  if (job.kind !== 'request') return [];
+  return [
+    {role: 'driver', label: views.driver, assignee: job.driver, claimedAt: job.claimed_at,
+      finishedAt: job.driver_finished_at, confirmedAt: job.driver_response_confirmed_at},
+    {role: 'patrol', label: views.patrol, assignee: job.patrol, claimedAt: job.patrol_claimed_at,
+      finishedAt: job.patrol_finished_at, confirmedAt: job.patrol_response_confirmed_at}
+  ];
+}
+
+function responseConfirmationEntries(job) {
+  return responseSlots(job).filter(slot => slot.confirmedAt)
+    .map(slot => [slot.label + ' response confirmed', slot.confirmedAt]);
+}
+
 function jobTimes(job, showFinished = true) {
   const line = node('p', '', 'muted job-times');
   const entries = [[jobStartLabel(job), job.created_at]];
   if (job.claimed_at && (job.kind === 'request' || Date.parse(job.claimed_at) !== Date.parse(job.created_at))) {
     entries.push(['Claimed', job.claimed_at]);
   }
-  if (showFinished && job.completed_at) entries.push(['Finished', job.completed_at]);
+  if (job.supervisor_requested_at) entries.push(['Supervisor requested', job.supervisor_requested_at]);
+  if (viewRole === 'post' || elevated()) entries.push(...responseConfirmationEntries(job));
+  if (showFinished && job.completed_at) entries.push([job.revoked_at ? 'Revoked' : 'Finished', job.completed_at]);
   for (const [label, timestamp] of entries) {
     const entry = node('span', label + ' ');
     entry.append(timeButton(label, timestamp));
@@ -1109,8 +1161,8 @@ function setupDialog(title, action, context = '') {
   dialog.showModal();
 }
 
-function confirmAction(title, action) {
-  setupDialog(title, action);
+function confirmAction(title, action, context = '') {
+  setupDialog(title, action, context);
   return new Promise(resolve => {
     dialog.onclose = () => resolve(dialog.returnValue === 'accept');
     dialogForm.onsubmit = event => {
@@ -1225,7 +1277,7 @@ async function refreshConversation(current = conversation) {
     const lastMessage = data.at(-1)?.message_id ?? null;
     if (lastMessage !== current.latest) {
       const follow = atEndOfConversation();
-      if (current.latest == null) messageList.replaceChildren();
+      if (current.latest == null || !data.some(message => message.message_id === current.latest)) messageList.replaceChildren();
       if (!data.length) messageList.append(node('p', 'No messages yet.', 'muted'));
       const latest = current.latest;
       const newMessages = latest == null ? data : data.slice(data.findIndex(message => message.message_id === latest) + 1);
@@ -1438,13 +1490,93 @@ function dispatchDetails(card, job) {
   card.append(response);
 }
 
+function officerRequestActions(job) {
+  const menu = node('details', '', 'officer-request-help');
+  const trigger = node('summary');
+  trigger.setAttribute('aria-label', 'Help with ' + job.title);
+  const icon = node('span', '?', 'officer-help-icon');
+  icon.setAttribute('aria-hidden', 'true');
+  trigger.append(icon);
+  const panel = node('div', '', 'menu-panel officer-help-panel');
+  const revoke = node('button', 'Revoke Request', 'officer-revoke');
+  const supervisor = node('button', supervisorRequest(job) ? 'Supervisor Requested' : 'Request Supervisor');
+  revoke.type = supervisor.type = 'button';
+  supervisor.disabled = supervisorRequest(job);
+  const person = profile;
+  const valid = () => profile === person && viewRole === 'post' && screen === 'post' && !elevated() && canWork();
+  const claimedSlots = responseSlots(job).filter(slot => job.status === 'In progress' &&
+    slot.assignee && slot.claimedAt && !slot.finishedAt && slot.confirmedAt !== undefined);
+  for (const slot of claimedSlots) {
+    const label = (slot.confirmedAt ? 'Response Confirmed' : 'Confirm Response') +
+      (claimedSlots.length > 1 ? ' – ' + slot.label : '');
+    const confirm = node('button', label, 'officer-confirm-response');
+    confirm.type = 'button';
+    confirm.disabled = Boolean(slot.confirmedAt);
+    confirm.onclick = async () => {
+      menu.open = false;
+      trigger.focus();
+      if (!valid() || busy || confirm.disabled) return;
+      try {
+        await mutate('confirm_officer_response', {p_id: job.id, p_role: slot.role, p_claimed_at: slot.claimedAt},
+          'Response confirmed.');
+      } catch {
+        say('Could not confirm the response. Please try again.');
+      }
+    };
+    panel.append(confirm);
+  }
+  revoke.onclick = async () => {
+    menu.open = false;
+    trigger.focus();
+    if (!valid() || busy) return;
+    if (await confirmAction('Revoke this request?', 'Revoke Request',
+      'This removes the request from the response queues. Management will retain a record marked Revoked.') && valid()) {
+      await mutate('officer_request_action', {p_id: job.id, p_action: 'revoke'}, 'Request revoked.');
+    }
+  };
+  supervisor.onclick = async () => {
+    menu.open = false;
+    trigger.focus();
+    if (!valid() || busy) return;
+    await mutate('officer_request_action', {p_id: job.id, p_action: 'supervisor'}, 'Supervisor requested.');
+  };
+  menu.addEventListener('toggle', () => {
+    if (menu.open) for (const other of document.querySelectorAll('.officer-request-help[open]')) {
+      if (other !== menu) other.open = false;
+    }
+  });
+  menu.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && menu.open) {
+      menu.open = false;
+      trigger.focus();
+      event.stopPropagation();
+    }
+  });
+  panel.append(revoke, supervisor);
+  menu.append(trigger, panel);
+  return menu;
+}
+
+document.addEventListener('click', event => {
+  for (const menu of document.querySelectorAll('.officer-request-help[open]')) {
+    if (!menu.contains(event.target)) menu.open = false;
+  }
+});
+
 function item(job) {
   const el = node('article', '', 'item');
   el.dataset.jobId = job.id;
   el.dataset.title = job.title;
   el.dataset.destination = where(job);
   el.tabIndex = -1;
-  el.append(badge(job), node('h4', job.title, 'job-card-title'), jobContext(job), jobTimes(job));
+  const header = node('div', '', 'officer-request-header');
+  const identity = node('div');
+  identity.append(badge(job), node('h4', job.title, 'job-card-title'));
+  header.append(identity);
+  if (viewRole === 'post' && !elevated() && canWork() && ownRequest(job) && job.kind === 'request' && job.status !== 'Complete') {
+    header.append(officerRequestActions(job));
+  }
+  el.append(header, jobContext(job), jobTimes(job));
   if (job.notes) el.append(node('p', job.notes, 'job-notes'));
   dispatchDetails(el, job);
   el.append(communicateButton(job));
@@ -1530,7 +1662,7 @@ function eventSection(title, entries) {
 }
 
 function eventDetails(job) {
-  const [id, type, , location, title, , , started, , completed, elapsed, notes] = activityValues(job);
+  const [id, type, , location, title, , , started, , , completed, elapsed, notes] = activityValues(job);
   const panel = node('div', '', 'event-panel');
   const heading = node('div', '', 'event-heading');
   const identity = node('div');
@@ -1554,7 +1686,9 @@ function eventDetails(job) {
   else if (!supervisorRequest(job) && job.dispatch_role !== 'patrol') assignment.push(['Assigned to', jobPerson(job, true)]);
   if (job.claimed_at) timing.push([job.dispatch_role !== 'driver' ? 'Driver claimed' : 'Claimed', format(job.claimed_at)]);
   if (job.driver_finished_at && job.dispatch_role !== 'driver') timing.push(['Driver finished', format(job.driver_finished_at)]);
-  if (job.completed_at) timing.push(['Finished', completed], ['Duration', elapsed]);
+  if (job.supervisor_requested_at) timing.push(['Supervisor requested', format(job.supervisor_requested_at)]);
+  timing.push(...responseConfirmationEntries(job).map(([label, timestamp]) => [label, format(timestamp)]));
+  if (job.completed_at) timing.push([job.revoked_at ? 'Revoked' : 'Finished', completed], ['Duration', elapsed]);
 
   panel.append(heading, eventSection('Assignment', assignment), eventSection('Timing', timing));
   if (job.notes?.trim()) {
@@ -1596,6 +1730,11 @@ function sheet(jobs, hasNext) {
     status.append(badge(job));
     const statusTime = job.completed_at || job.claimed_at;
     if (statusTime) status.append(node('small', time(statusTime), 'muted'));
+    for (const [label, timestamp] of responseConfirmationEntries(job)) {
+      const confirmation = node('small', label + ' ', 'response-confirmation');
+      confirmation.append(timeButton(label, timestamp));
+      status.append(confirmation);
+    }
     row.setAttribute('role', 'row');
     for (const cell of row.cells) cell.setAttribute('role', 'cell');
     const expanded = body.insertRow();
@@ -1658,8 +1797,10 @@ function activityValues(job) {
   return [(request ? 'REQ-' : 'ACT-') + String(job.id).padStart(3, '0'),
     request ? 'Request' : supervisor ? 'Supervisor activity' : patrol ? 'Foot Patrol / Firewatch activity' : 'Driver activity',
     request ? requester : '—', where(job) || '—',
-    job.title, assigned, job.status, format(job.created_at),
-    request ? format(firstClaim(job)) : '—', format(job.completed_at), job.completed_at ? duration(job) : '—',
+    job.title, assigned, job.revoked_at ? 'Revoked' : job.status, format(job.created_at),
+    request ? format(firstClaim(job)) : '-',
+    responseConfirmationEntries(job).map(([label, timestamp]) => label + ': ' + format(timestamp)).join('; ') || '-',
+    format(job.completed_at), job.completed_at ? duration(job) : '-',
     job.notes || '—'];
 }
 
@@ -1668,7 +1809,7 @@ function activitySummary(counts) {
   wrap.append(node('h2', 'Activity for current selection'));
   const totals = node('div', '', 'activity-totals');
   for (const [status, count] of Object.entries(counts)) {
-    const card = node('div', '', 'activity-total activity-row-' + statuses[status]);
+    const card = node('div', '', 'activity-total activity-row-' + (statuses[status] || 'revoked'));
     card.append(node('strong', String(count)), node('small', status));
     totals.append(card);
   }
@@ -1677,7 +1818,7 @@ function activitySummary(counts) {
 }
 
 function activityRecordCard(job, values) {
-  const [id, type, , location, title, , , started, claimed, completed, elapsed, notes] = values;
+  const [id, type, , location, title, , , started, claimed, , completed, elapsed, notes] = values;
   const record = node('details', '', 'activity-record');
   record.dataset.activityRecordId = job.id;
   record.open = expandedJobs.has(job.id);
@@ -1695,7 +1836,9 @@ function activityRecordCard(job, values) {
   if (job.kind === 'request') assignment.unshift(['Requested by', jobPerson(job, false)]);
   const timing = [[jobStartLabel(job), started]];
   if (claimed !== '—') timing.push(['Claimed', claimed]);
-  if (completed !== '—') timing.push(['Completed', completed], ['Duration', elapsed]);
+  if (job.supervisor_requested_at) timing.push(['Supervisor requested', format(job.supervisor_requested_at)]);
+  timing.push(...responseConfirmationEntries(job).map(([label, timestamp]) => [label, format(timestamp)]));
+  if (completed !== '-') timing.push([job.revoked_at ? 'Revoked' : 'Completed', completed], ['Duration', elapsed]);
   record.append(summary, eventSection('Assignment', assignment), eventSection('Timing', timing));
   if (job.notes?.trim()) {
     const section = node('section', '', 'event-section event-notes');
@@ -1717,7 +1860,7 @@ function detailedSheet(jobs, counts, hasNext) {
     const cards = node('div', '', 'activity-record-cards');
     for (const job of [...jobs].sort(newestFirst)) {
       const row = body.insertRow();
-      row.className = 'activity-row-' + statuses[job.status];
+      row.className = 'activity-row-' + (job.revoked_at ? 'revoked' : statuses[job.status]);
       const values = activityValues(job);
       cards.append(activityRecordCard(job, values));
       if (job.kind === 'request') values[activityColumns.indexOf('Requested by')] = jobPerson(job, false);
@@ -1760,7 +1903,7 @@ async function exportActivity() {
     const sheet = utils.aoa_to_sheet([activityColumns, ...jobs.sort(newestFirst).map(activityValues)]);
     const lastColumn = utils.encode_col(activityColumns.length - 1);
     sheet['!autofilter'] = { ref: 'A1:' + lastColumn + (jobs.length + 1) };
-    sheet['!cols'] = [12, 17, 22, 28, 28, 22, 15, 24, 24, 24, 12, 40].map(wch => ({wch}));
+    sheet['!cols'] = [12, 17, 22, 28, 28, 22, 15, 24, 24, 48, 24, 12, 40].map(wch => ({wch}));
     const book = utils.book_new();
     utils.book_append_sheet(book, sheet, 'All activity');
     writeFileXLSX(book, 'driver-activity-' + new Date().toISOString().slice(0, 10) + '.xlsx');
@@ -1914,8 +2057,9 @@ function completedJobCard(job) {
   const heading = node('div', '', 'completed-job-heading');
   heading.append(node('h5', job.title, 'completed-job-title'));
   if (job.completed_at) {
-    const finished = node('p', 'Finished ', 'completed-job-finished');
-    finished.append(timeButton('Finished', job.completed_at));
+    const label = job.revoked_at ? 'Revoked' : 'Finished';
+    const finished = node('p', label + ' ', 'completed-job-finished' + (job.revoked_at ? ' revoked-history' : ''));
+    finished.append(timeButton(label, job.completed_at));
     heading.append(finished);
   }
   const roleJob = jobForCurrentRole(job);
@@ -1929,22 +2073,36 @@ function completedJobCard(job) {
   return card;
 }
 
-async function refreshRecent(current) {
-  const todayWeek = weekStart(new Date());
-  const week = recentWeek || todayWeek;
-  const start = dateAt(week).toISOString();
-  const end = dateAt(week, 7 * 24).toISOString();
-  const actor = profile.id;
+function missingRecentColumn(error, column) {
+  return ['42703', 'PGRST204'].includes(error?.code) &&
+    new RegExp('\\b' + column + '\\b', 'i').test(error.message || '');
+}
+
+function clearRecentHistoryError() {
+  if (recentErrorNotice && get('notice').textContent === recentErrorNotice) say('');
+  recentErrorNotice = '';
+}
+
+function recentHistoryError(error) {
+  console.error('Recent requests query failed:', error);
+  recentErrorNotice = missingRecentColumn(error, 'history_at')
+    ? 'Recent requests require a database update. Contact an administrator.'
+    : error?.code
+      ? 'Could not load completed jobs (database error ' + error.code + '). Please try again.'
+      : 'Could not refresh completed jobs. Please check your connection and try again.';
+  say(recentErrorNotice);
+}
+
+async function loadRecentHistory({actor, start, end, target, historyPage}, includeSupervisor = true) {
+  const participants = ['creator', 'driver', 'patrol', ...(includeSupervisor ? ['supervisor'] : [])];
   const completed = (columns, options) => client.from('jobs').select(columns, options)
-    .eq('status', 'Complete').or(`creator.eq.${actor},driver.eq.${actor},patrol.eq.${actor},supervisor.eq.${actor}`);
-  const target = recentJob;
-  let historyPage = page;
+    .eq('status', 'Complete').or(participants.map(role => role + '.eq.' + actor).join(','));
   if (target) {
-    const {count, error} = await completed('id', {count: 'exact', head: true})
+    // Fetch at most one ID so PostgREST can return a useful error body, unlike HEAD.
+    const {count, error} = await completed('id', {count: 'exact'})
       .gte('history_at', start).lt('history_at', end)
-      .or(`history_at.gt.${target.completedAt},and(history_at.eq.${target.completedAt},id.gt.${target.id})`);
-    if (current !== generation) return;
-    if (error) return say('Could not locate the completed job.');
+      .or(`history_at.gt.${target.completedAt},and(history_at.eq.${target.completedAt},id.gt.${target.id})`).limit(1);
+    if (error) return {error};
     historyPage = Math.floor(count / activityPageSize);
   }
   const [result, earlier, later] = await Promise.all([
@@ -1954,8 +2112,26 @@ async function refreshRecent(current) {
     completed('history_at').lt('history_at', start).order('history_at', {ascending: false}).limit(1),
     completed('history_at').gte('history_at', end).order('history_at', {ascending: true}).limit(1)
   ]);
+  return {result, earlier, later, historyPage, error: result.error || earlier.error || later.error};
+}
+
+async function refreshRecent(current) {
+  const todayWeek = weekStart(new Date());
+  const week = recentWeek || todayWeek;
+  const target = recentJob;
+  const query = {actor: profile.id, start: dateAt(week).toISOString(),
+    end: dateAt(week, 7 * 24).toISOString(), target, historyPage: page};
+  let history = await loadRecentHistory(query);
   if (current !== generation) return;
-  if (result.error || earlier.error || later.error) return say('Could not refresh completed jobs. Check your connection.');
+  // The frontend can be deployed before the supervisor-assistance SQL migration.
+  // Only retry for a confirmed missing column; keep the account/status filters intact.
+  if (missingRecentColumn(history.error, 'supervisor')) {
+    history = await loadRecentHistory(query, false);
+  }
+  if (current !== generation) return;
+  if (history.error) return recentHistoryError(history.error);
+  clearRecentHistoryError();
+  const {result, earlier, later, historyPage} = history;
   page = historyPage;
   recentJob = undefined;
   const jobs = result.data.slice(0, activityPageSize);
@@ -2040,7 +2216,7 @@ async function refreshActivity(current) {
   const today = dateKey(new Date());
   const start = dateAt(selection.date);
   const tomorrow = dateAt(selection.date, 24);
-  const [records, earlier, later, ...totals] = await Promise.all([
+  const [records, earlier, later, revoked, ...totals] = await Promise.all([
     activityQuery(client.from('jobs').select(jobListColumns), selection)
       .order('created_at', {ascending: false}).order('id', {ascending: false})
       .range(page * activityPageSize, (page + 1) * activityPageSize),
@@ -2050,12 +2226,15 @@ async function refreshActivity(current) {
       ? client.from('jobs').select('created_at').gte('created_at', tomorrow.toISOString())
         .lt('created_at', dateAt(today, 24).toISOString()).order('created_at').limit(1)
       : {data: []},
+    activityQuery(client.from('jobs').select('id', {count: 'exact'}), selection)
+      .not('revoked_at', 'is', null).limit(1),
     ...Object.keys(statuses).map(status =>
       activityQuery(client.from('jobs').select('id', {count: 'exact', head: true}), selection)
         .eq('status', status))
   ]);
   if (generation !== current) return;
-  if ([records, earlier, later, ...totals].some(result => result.error)) {
+  if ([records, earlier, later, ...totals].some(result => result.error) ||
+    (revoked.error && !missingRecentColumn(revoked.error, 'revoked_at'))) {
     say('Could not refresh activity. Check your connection.');
     return;
   }
@@ -2068,6 +2247,10 @@ async function refreshActivity(current) {
     button.onclick = () => changeActivity({...selection, date});
   }
   const counts = Object.fromEntries(Object.keys(statuses).map((status, index) => [status, totals[index].count]));
+  if (!revoked.error) {
+    counts.Complete = Math.max(0, counts.Complete - revoked.count);
+    counts.Revoked = revoked.count;
+  }
   updateUnreadBadges(records.data);
   const key = JSON.stringify([page, records.data, counts], omitUnreadCounts);
   if (key === previousRows) return;
@@ -2289,10 +2472,8 @@ async function refresh() {
   active.replaceChildren();
   const isMobile = mobile(viewRole);
   const mine = isMobile ? jobs.filter(job => ownSlot(job) && !slotFinished(job)) : [];
-  staffHasActivity = mine.some(job => job.kind === 'activity');
-  const previousAction = title.value;
+  staffHasJobs = mine.length > 0;
   syncStaffEntryMode();
-  if (title.value !== previousAction) syncLocation();
   get('submitJob').disabled = !canWork() ||
     (viewRole === 'patrol' && access.data.patrol_post_id == null);
   entry.hidden = false;
@@ -2353,6 +2534,7 @@ async function showSession(session) {
   patrolPreviewPostId = undefined;
   if (officerLocationDialog.open) officerLocationDialog.close('cancel');
   if (reportDutyDialog.open) reportDutyDialog.close('cancel');
+  if (additionalActivityDialog.open) additionalActivityDialog.close('no');
   get('openShiftRoster').hidden = true;
   officerLocation = null;
   restoreOfficerLocationOnLoad = false;
@@ -2659,12 +2841,27 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     const role = viewRole;
     const supervisor = supervisorHome();
     const person = profile;
-    if (get('submitJob').disabled || busy || officerLocationDialog.open || reportDutyDialog.open) return;
+    if (get('submitJob').disabled || busy || checkingActivityStart || officerLocationDialog.open || reportDutyDialog.open || additionalActivityDialog.open) return;
     if (title.value === dutyAction && (role === 'post' || mobile(role))) {
       if (entry.reportValidity()) await reportForDuty();
       return;
     }
-    if (staffHasActivity && mobile(role)) return;
+    if (mobile(role)) {
+      if (!entry.reportValidity() || !canWork()) return;
+      const selection = [title.value, location.value, building.value, notes.value];
+      const patrolNumber = patrolBuildingLink.dataset.buildingNumber;
+      checkingActivityStart = true;
+      try {
+        if (!await confirmAdditionalActivity(role, person, selection[0])) return;
+      } catch {
+        if (profile === person && viewRole === role && screen === role) say('Could not check your current jobs. Try again.');
+        return;
+      } finally { checkingActivityStart = false; }
+      if (profile !== person || viewRole !== role || screen !== role || !canWork() || busy ||
+        get('submitJob').disabled || !entry.reportValidity() ||
+        [title.value, location.value, building.value, notes.value].some((value, index) => value !== selection[index]) ||
+        (role === 'patrol' && patrolBuildingLink.dataset.buildingNumber !== patrolNumber)) return;
+    }
     if (role === 'post' && (!entry.reportValidity() || !await confirmOfficerLocation(person))) return;
     const submittedFrom = generation;
     const requestCards = () => [...get('records').querySelectorAll('[data-job-id]')];

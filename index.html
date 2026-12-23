@@ -336,7 +336,7 @@
         <span class="entry-field-label"><span id="titleLabel"></span><span class="entry-required" aria-hidden="true">Required</span></span>
         <select name="title" required></select>
       </label>
-      <p id="activityEntryHelp" class="muted entry-help" hidden>Finish your current activity before starting another. You can still report for duty.</p>
+      <p id="activityEntryHelp" class="muted entry-help" hidden>You can start another activity while your current jobs are in progress. You will be asked to confirm first.</p>
       <label id="locationLabel" class="entry-field">
         <span class="entry-field-label"><span id="locationTitle">Location</span><span class="entry-required" aria-hidden="true">Required</span><span class="entry-field-status entry-optional-location">Optional</span></span>
         <select name="location" data-placeholder="Select a location"></select>
@@ -458,8 +458,8 @@
     <button id="messengerNew" type="button" aria-label="New direct message">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H4v16h16v-8M9 15l1-4L19 2l3 3-9 9Z"/></svg>
     </button>
-    <button id="messengerMinimize" type="button" aria-label="Minimize messages">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"/></svg>
+    <button id="messengerMinimize" type="button" aria-label="Close messages">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
     </button>
   </div>
   <div id="messengerFilters"><label><input id="messengerJobs" type="checkbox" checked> Include job conversations</label></div>
@@ -480,6 +480,16 @@
   <form method="dialog" class="job-dialog-actions">
     <button value="confirm">Report for Duty</button>
     <button value="cancel" class="secondary" autofocus>Cancel</button>
+  </form>
+</dialog>
+<dialog id="additionalActivityDialog" class="access-dialog" aria-labelledby="additionalActivityTitle" aria-describedby="additionalActivityMessage additionalActivityQuestion">
+  <h2 id="additionalActivityTitle">Start another activity?</h2>
+  <p id="additionalActivityMessage">You have the following jobs in progress:</p>
+  <ul id="additionalActivityJobs" class="additional-activity-jobs"></ul>
+  <p id="additionalActivityQuestion">Do you still want to start <strong id="additionalActivityName"></strong>? Your current jobs will remain in progress.</p>
+  <form method="dialog" class="job-dialog-actions">
+    <button value="yes">Yes, start activity</button>
+    <button value="no" class="secondary" autofocus>No, go back</button>
   </form>
 </dialog>
 <dialog id="officerLocationDialog" class="access-dialog" aria-labelledby="officerLocationQuestion">
