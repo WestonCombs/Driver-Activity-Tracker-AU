@@ -325,6 +325,10 @@
       </div>
     </section>
     <div id="active"></div>
+    <section id="supervisorRequests" aria-labelledby="supervisorRequestsTitle" hidden>
+      <h3 id="supervisorRequestsTitle">Supervisor requests</h3>
+      <p id="supervisorRequestStatus" class="muted" role="status"></p>
+    </section>
     <span id="entryPosition" hidden></span>
     <form id="entry" hidden>
       <h3 id="formTitle"></h3>
@@ -446,7 +450,9 @@
 <section id="messenger" aria-labelledby="messengerHeading" hidden>
   <h2 id="messengerHeading" class="messenger-visually-hidden">Messages</h2>
   <div id="messengerBar">
-    <button id="messengerBack" type="button" aria-label="Back to messages">←</button>
+    <button id="messengerBack" type="button" aria-label="Back to messages">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+    </button>
     <strong id="messengerTitle">Messages</strong>
     <button id="messengerJobLink" type="button" hidden></button>
     <button id="messengerNew" type="button" aria-label="New direct message">
@@ -465,7 +471,7 @@
     <button id="messengerPlus" type="button" aria-label="Attach a file" hidden>＋</button>
     <input id="messengerFile" type="file" hidden>
     <input id="messengerText" aria-label="Message" placeholder="Message" enterkeyhint="send" maxlength="1200">
-    <button>Send</button>
+    <button id="messengerSend" type="submit" aria-label="Send message"></button>
   </form>
 </section>
 <dialog id="reportDutyDialog" class="access-dialog" aria-labelledby="reportDutyTitle" aria-describedby="reportDutyMessage">
@@ -550,8 +556,8 @@
     <div id="commentFields" hidden>
       <label>Comment <span class="job-dialog-optional">Optional</span><textarea id="commentBody" maxlength="1000" rows="3"></textarea></label>
       <label id="commentVisibilityLabel" hidden>Visible to<select id="commentVisibility">
-        <option value="public">Participants and managers</option>
-        <option value="private">Supervisors and admins only</option>
+        <option value="public">Participants and supervisors</option>
+        <option value="private">Supervisors only</option>
       </select></label>
     </div>
     <p id="dialogError" role="alert"></p>
@@ -593,8 +599,8 @@
     <label>Message<textarea name="message" maxlength="1000" rows="2" required></textarea></label>
     <div class="editor-buttons">
       <label>Visible to<select name="visibility">
-        <option value="public">Participants and managers</option>
-        <option value="private">Supervisors and admins only</option>
+        <option value="public">Participants and supervisors</option>
+        <option value="private">Supervisors only</option>
       </select></label>
       <button id="sendJobMessage">Send</button>
     </div>

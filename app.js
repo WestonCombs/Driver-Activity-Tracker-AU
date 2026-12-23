@@ -28,7 +28,7 @@ const say = (message, success = false) => {
 };
 const format = value => value ? new Date(value).toLocaleString() : '—';
 const where = job => [job.location, job.building].filter(Boolean).join(' / ');
-const firstClaim = job => [job.claimed_at, job.patrol_claimed_at].filter(Boolean)
+const firstClaim = job => [job.claimed_at, job.patrol_claimed_at, job.supervisor_claimed_at].filter(Boolean)
   .sort((a, b) => new Date(a) - new Date(b))[0];
 const duration = job => Math.floor((new Date(job.completed_at) - new Date(firstClaim(job) || job.created_at)) / 60000) + ' min';
 const time = value => value ? new Date(value).toLocaleTimeString('en-US',
@@ -161,7 +161,9 @@ const elevated = () => profile?.role === 'supervisor' || profile?.role === 'admi
 const ownDriver = job => job.driver_session ? job.driver_session === profile.session_id : job.driver === profile.id;
 const ownPatrol = job => job.patrol_session === profile.session_id;
 const ownRequest = job => job.creator_session ? job.creator_session === profile.session_id : job.creator === profile.id;
-const participates = job => ownRequest(job) || ownDriver(job) || ownPatrol(job);
+const ownSupervisor = job => job.supervisor_session === profile.session_id;
+const supervisorRequest = job => job.dispatch_role === 'supervisor' && job.kind === 'request';
+const participates = job => ownRequest(job) || ownDriver(job) || ownPatrol(job) || ownSupervisor(job);
 const mobile = role => role === 'driver' || role === 'patrol';
 const actionChoices = role => choicesFor('action').filter(option => [role, 'shared'].includes(option.eligibility));
 const supervisorHome = () => profile?.role === 'supervisor' && viewRole === 'operations' && screen === 'glance';
@@ -597,15 +599,14 @@ function loadJobOptions() {
 const patrolBuildings = locations => locations.filter(post => post.category === 'location' &&
   post.isBuildingPost && post.building_number != null);
 
-async function choosePatrolPost(postId, onAssigned) {
+async function saveSelectedProfile(role, postId = null) {
   if (busy) return 'Another change is being saved. Try again.';
   busy = true;
   try {
-    const {error} = await client.rpc('select_dispatch_post', {p_role: 'patrol', p_post_id: postId});
-    if (error) return error.message;
-    await onAssigned();
+    const {error} = await client.rpc('save_dispatch_profile', {p_role: role, p_post_id: postId});
+    return error?.message;
   } catch {
-    return 'Could not save your assignment. Try again.';
+    return 'Could not save your profile selection. Try again.';
   } finally {
     busy = false;
   }
@@ -660,11 +661,9 @@ async function openPatrolProfilePicker(trigger) {
   patrolProfileStatus.textContent = 'Loading buildings…';
   if (matchMedia('(max-width: 600px)').matches) get('closePatrolProfilePicker').focus();
   try {
-    const [available, controls] = await Promise.all([
-      loadJobOptions(), elevated() ? client.rpc('operator_controls_enabled') : {data: true}
-    ]);
+    const available = await loadJobOptions();
     if (patrolPickerVisit !== visit) return;
-    if (available.error || controls.error) throw new Error('Patrol options unavailable');
+    if (available.error) throw new Error('Patrol options unavailable');
     const posts = patrolBuildings(available.data);
     patrolProfileStatus.textContent = posts.length ? '' : 'No building posts are available.';
     for (const post of posts) {
@@ -676,7 +675,7 @@ async function openPatrolProfilePicker(trigger) {
         button.setAttribute('aria-current', 'true');
         button.append(node('span', 'Current', 'patrol-building-current'));
       }
-      button.onclick = () => selectPatrolBuilding(post.id, controls.data !== true, visit, button);
+      button.onclick = () => selectPatrolBuilding(post.id, visit, button);
       patrolProfileBuildings.append(button);
     }
     get('patrolBuildingSearchLabel').hidden = posts.length < 5;
@@ -686,28 +685,29 @@ async function openPatrolProfilePicker(trigger) {
   }
 }
 
-async function selectPatrolBuilding(postId, preview, visit, button) {
+async function selectPatrolBuilding(postId, visit, button) {
   if (busy || patrolPickerVisit !== visit) return;
-  const enterPatrol = async () => {
-    if (patrolPickerVisit !== visit) return;
-    closeMenus();
-    if (viewRole === 'patrol') await refresh();
-    else await showView('patrol');
-    get('screen').focus();
-  };
-  if (preview) {
-    patrolPreviewPostId = postId;
-    await enterPatrol();
-    return;
-  }
+  const session = loadedSessionId;
   patrolProfileBuildings.inert = true;
   patrolProfileStatus.textContent = 'Saving building…';
-  const error = await choosePatrolPost(postId, enterPatrol);
+  const error = await saveSelectedProfile('patrol', postId);
   patrolProfileBuildings.inert = false;
-  if (error && patrolPickerVisit === visit) {
-    patrolProfileStatus.textContent = error;
-    button.focus();
+  if (!profile?.roles.includes('patrol') || loadedSessionId !== session) return;
+  if (error) {
+    if (patrolPickerVisit === visit) {
+      patrolProfileStatus.textContent = error;
+      button.focus();
+    } else {
+      say(error);
+    }
+    return;
   }
+  profile.selected_profile = 'patrol';
+  patrolPreviewPostId = postId;
+  closeMenus();
+  if (viewRole === 'patrol') await refresh();
+  else await showView('patrol');
+  if (loadedSessionId === session) get('screen').focus();
 }
 
 function queueHeading() {
@@ -794,6 +794,9 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   auditPage = 0;
   get('active').replaceChildren();
   supervisorActivityKey = undefined;
+  get('supervisorRequests').hidden = !supervisorHome();
+  get('supervisorRequests').querySelector('.supervisor-request-cards')?.remove();
+  get('supervisorRequestStatus').textContent = '';
   get('otherJobs').hidden = true;
   get('otherJobs').replaceChildren();
   get('records').replaceChildren();
@@ -1012,6 +1015,7 @@ function jobPerson(job, assigned = Boolean(job.driver)) {
 }
 
 function jobAssignees(job) {
+  if (supervisorRequest(job)) return job.supervisor_name || 'Unassigned';
   if (job.dispatch_role === 'supervisor') return jobPerson(job);
   if (job.dispatch_role !== 'patrol') return jobPerson(job, true);
   const names = node('span');
@@ -1020,10 +1024,26 @@ function jobAssignees(job) {
   return names;
 }
 
-function jobContext(job) {
+function selfJobName(name) {
+  const label = node('span', '', 'job-self-name');
+  const bold = node('strong');
+  bold.append(name);
+  label.append(bold, ' (You)');
+  return label;
+}
+
+function jobContext(job, claimedByViewer = profile && ownDriver(job)) {
   const line = node('p', '', 'muted');
   const destination = where(job);
-  line.append(destination ? destination + ' · ' : '', jobPerson(job));
+  const requestedByViewer = job.kind === 'request' && profile && ownRequest(job);
+  if (requestedByViewer && job.location) {
+    line.append(selfJobName(job.location), job.building ? ' / ' + job.building + ' · ' : ' · ');
+  } else if (destination) {
+    line.append(destination + ' · ');
+  }
+  const person = jobPerson(job);
+  const highlightPerson = job.driver ? claimedByViewer : requestedByViewer && !job.location;
+  line.append(highlightPerson ? selfJobName(person) : person);
   return line;
 }
 
@@ -1101,8 +1121,8 @@ function confirmAction(title, action) {
 }
 
 function finishJobDialog(job) {
-  const role = viewRole;
-  const supervisorJob = job.dispatch_role === 'supervisor';
+  const role = supervisorRequest(job) && supervisorHome() ? 'supervisor' : viewRole;
+  const supervisorJob = job.dispatch_role === 'supervisor' && job.kind === 'activity';
   setupDialog('Finish job', 'Finish job', job.title);
   const token = Symbol();
   dialog.token = token;
@@ -1127,7 +1147,6 @@ function finishJobDialog(job) {
         : client.rpc('update_dispatch_slot', {...args, p_role: role, p_operation: 'finish'}));
       if (dialog.token !== token) return;
       if (error) { get('dialogError').textContent = error.message; return; }
-      get('active').querySelector('[data-started-at]')?.removeAttribute('data-started-at');
       dialog.close();
       say('Work marked finished.', true);
       await refresh();
@@ -1288,7 +1307,8 @@ function communicateButton(job) {
   button.onclick = () => {
     conversation = {job, participant: participates(job)};
     get('communicationTitle').textContent = job.title;
-    messageForm.hidden = !conversation.participant || job.status === 'Complete' || !canWork();
+    const canMessage = canWork() || (supervisorHome() && ownSupervisor(job));
+    messageForm.hidden = !conversation.participant || job.status === 'Complete' || !canMessage;
     get('communicationReadOnly').hidden = job.status !== 'Complete';
     messageForm.reset();
     sendJobMessage.disabled = false;
@@ -1349,11 +1369,11 @@ function requestAssistance(job) {
   dialog.showModal();
 }
 
-function dispatchResponder(label, name, claimedAt, finishedAt) {
+function dispatchResponder(label, name, claimedAt, finishedAt, claimedByViewer) {
   const row = node('li', '', 'dispatch-responder');
   const identity = node('div', '', 'dispatch-responder-identity');
   identity.append(node('strong', label));
-  if (name) identity.append(node('span', name, 'muted'));
+  if (name) identity.append(claimedByViewer ? selfJobName(name) : node('span', name, 'muted'));
   const claimed = Boolean(claimedAt || name);
   const state = finishedAt ? 'Finished' : claimed ? 'Claimed' : 'Waiting';
   const tone = finishedAt ? 'complete' : claimed ? 'in-progress' : 'pending';
@@ -1368,14 +1388,23 @@ function dispatchResponder(label, name, claimedAt, finishedAt) {
 }
 
 function dispatchDetails(card, job) {
-  if (job.dispatch_role !== 'patrol') return;
+  const supervisor = supervisorRequest(job);
+  if (job.dispatch_role !== 'patrol' && !supervisor) return;
   const response = node('section', '', 'dispatch-response');
   response.setAttribute('aria-label', 'Responders');
   const list = node('ul', '', 'dispatch-responders');
-  list.append(dispatchResponder(views.patrol, job.patrol_name, job.patrol_claimed_at, job.patrol_finished_at));
+  if (supervisor) {
+    list.append(dispatchResponder(views.supervisor, job.supervisor_name, job.supervisor_claimed_at,
+      job.supervisor_finished_at, profile && ownSupervisor(job)));
+  }
+  if (!supervisor || job.patrol_requested_at) {
+    list.append(dispatchResponder(views.patrol, job.patrol_name, job.patrol_claimed_at, job.patrol_finished_at,
+      profile && job.patrol && ownPatrol(job)));
+  }
   response.append(list);
   if (job.assistance_requested_at) {
-    list.append(dispatchResponder('Driver assistance', job.driver_name, job.claimed_at, job.driver_finished_at));
+    list.append(dispatchResponder('Driver assistance', job.driver_name, job.claimed_at, job.driver_finished_at,
+      profile && job.driver && ownDriver(job)));
     if (viewRole === 'driver' && !job.driver && job.driver_assistance_note) {
       const note = job.driver_assistance_note;
       const message = node('div', '', 'dispatch-assistance-note');
@@ -1384,12 +1413,27 @@ function dispatchDetails(card, job) {
         node('p', note.body, 'job-notes'));
       response.append(message);
     }
-  } else if (job.kind === 'request' && job.status !== 'Complete' && canWork() &&
+  } else if (!supervisor && job.kind === 'request' && job.status !== 'Complete' && canWork() &&
     ((viewRole === 'post' && ownRequest(job)) || (viewRole === 'patrol' && ownPatrol(job)))) {
     const button = node('button', 'Request Driver Assistance', 'secondary');
     button.type = 'button';
     button.onclick = () => requestAssistance(job);
     response.append(button);
+  }
+  if (supervisor && supervisorHome() && ownSupervisor(job) && !job.supervisor_finished_at && job.status !== 'Complete') {
+    const actions = node('div', '', 'driver-item-actions');
+    for (const [role, label, available] of [
+      ['driver', 'Request Driver', !job.assistance_requested_at],
+      ['patrol', 'Request Foot Patrol', job.supervisor_building_request && !job.patrol_requested_at]
+    ]) {
+      if (!available) continue;
+      const button = node('button', label, 'secondary driver-item-action');
+      button.type = 'button';
+      button.onclick = () => mutate('request_supervisor_support', {p_id: job.id, p_role: role},
+        role === 'patrol' ? 'Foot Patrol requested.' : 'Driver requested.');
+      actions.append(button);
+    }
+    if (actions.childElementCount) response.append(actions);
   }
   card.append(response);
 }
@@ -1408,14 +1452,19 @@ function item(job) {
 }
 
 function jobForCurrentRole(job) {
+  if (supervisorHome() && supervisorRequest(job)) return {...job, claimed_at: null,
+    driver: null, driver_name: null, driver_profile: null};
   return viewRole === 'patrol' ? {...job, claimed_at: job.patrol_claimed_at,
     driver: job.patrol, driver_name: job.patrol_name, driver_profile: null} : job;
 }
 
 function driverItem(job, action, handler, disabled, current = false) {
-  const slotStatus = job.dispatch_role === 'supervisor' ? job.status
-    : job.status === 'Complete' || slotFinished(job) ? 'Complete'
-    : slotOwner(job) ? 'In progress' : 'Pending';
+  const supervisorSlot = supervisorHome() && supervisorRequest(job);
+  const owner = supervisorSlot ? job.supervisor_session : slotOwner(job);
+  const finished = supervisorSlot ? job.supervisor_finished_at : slotFinished(job);
+  const slotStatus = job.dispatch_role === 'supervisor' && job.kind === 'activity' ? job.status
+    : job.status === 'Complete' || finished ? 'Complete'
+    : owner ? 'In progress' : 'Pending';
   const card = node('article', '', `item driver-item driver-item-${statuses[slotStatus]}`);
   const heading = node('div', '', 'driver-item-heading');
   const status = node('div', '', 'driver-item-status');
@@ -1428,7 +1477,8 @@ function driverItem(job, action, handler, disabled, current = false) {
     status.append(clock);
   }
   const slotJob = jobForCurrentRole(job);
-  heading.append(status, node(current ? 'h3' : 'h4', job.title, 'job-card-title'), jobContext(slotJob), jobTimes(slotJob));
+  heading.append(status, node(current ? 'h3' : 'h4', job.title, 'job-card-title'),
+    jobContext(slotJob, profile && ownSlot(job)), jobTimes(slotJob));
   card.append(heading);
   if (job.notes) card.append(node('p', job.notes, 'job-notes'));
   for (const note of job.transport_job_notes || []) card.append(node('p', note.body, 'job-notes'));
@@ -1446,7 +1496,7 @@ function driverItem(job, action, handler, disabled, current = false) {
     drop.type = 'button';
     drop.disabled = disabled;
     drop.onclick = () => mutate('update_dispatch_slot',
-      {p_id: job.id, p_role: viewRole, p_operation: 'drop'}, 'Job returned to the queue.');
+      {p_id: job.id, p_role: supervisorSlot ? 'supervisor' : viewRole, p_operation: 'drop'}, 'Job returned to the queue.');
     actions.append(drop);
   }
   if (participates(job) || elevated()) actions.append(communicateButton(job));
@@ -1490,14 +1540,20 @@ function eventDetails(job) {
   const assignment = [['Location', location]];
   const timing = [[jobStartLabel(job), started]];
   if (job.kind === 'request') assignment.push(['Requested by', jobPerson(job, false)]);
-  if (job.dispatch_role === 'patrol') {
+  if (supervisorRequest(job)) {
+    assignment.push([views.supervisor, job.supervisor_name || 'Unassigned']);
+    if (job.supervisor_claimed_at) timing.push(['Supervisor claimed', format(job.supervisor_claimed_at)]);
+    if (job.supervisor_finished_at) timing.push(['Supervisor finished', format(job.supervisor_finished_at)]);
+  }
+  if (job.dispatch_role === 'patrol' || job.patrol_requested_at) {
     assignment.push([views.patrol, job.patrol_name || 'Unassigned']);
     if (job.patrol_claimed_at) timing.push(['Patrol claimed', format(job.patrol_claimed_at)]);
     if (job.patrol_finished_at) timing.push(['Patrol finished', format(job.patrol_finished_at)]);
-    if (job.assistance_requested_at) assignment.push(['Driver assistance', jobPerson(job, true)]);
-  } else assignment.push(['Assigned to', jobPerson(job, true)]);
-  if (job.claimed_at) timing.push([job.dispatch_role === 'patrol' ? 'Driver claimed' : 'Claimed', format(job.claimed_at)]);
-  if (job.driver_finished_at && job.dispatch_role === 'patrol') timing.push(['Driver finished', format(job.driver_finished_at)]);
+  }
+  if (job.assistance_requested_at) assignment.push(['Driver assistance', jobPerson(job, true)]);
+  else if (!supervisorRequest(job) && job.dispatch_role !== 'patrol') assignment.push(['Assigned to', jobPerson(job, true)]);
+  if (job.claimed_at) timing.push([job.dispatch_role !== 'driver' ? 'Driver claimed' : 'Claimed', format(job.claimed_at)]);
+  if (job.driver_finished_at && job.dispatch_role !== 'driver') timing.push(['Driver finished', format(job.driver_finished_at)]);
   if (job.completed_at) timing.push(['Finished', completed], ['Duration', elapsed]);
 
   panel.append(heading, eventSection('Assignment', assignment), eventSection('Timing', timing));
@@ -1594,7 +1650,10 @@ function activityValues(job) {
   const driver = job.driver_profile?.nickname || job.driver_profile?.full || job.driver_name || '—';
   const patrol = job.dispatch_role === 'patrol';
   const requester = job.requester_profile?.nickname || job.requester_profile?.full || job.requester;
-  const assigned = supervisor ? requester : patrol
+  const assigned = supervisorRequest(job)
+    ? [job.supervisor_name || '—', ...(job.assistance_requested_at ? [driver] : []),
+      ...(job.patrol_requested_at ? [job.patrol_name || '—'] : [])].join(' / ')
+    : supervisor ? requester : patrol
     ? [job.patrol_name || '—', ...(job.assistance_requested_at ? [driver] : [])].join(' / ') : driver;
   return [(request ? 'REQ-' : 'ACT-') + String(job.id).padStart(3, '0'),
     request ? 'Request' : supervisor ? 'Supervisor activity' : patrol ? 'Foot Patrol / Firewatch activity' : 'Driver activity',
@@ -1860,7 +1919,7 @@ function completedJobCard(job) {
     heading.append(finished);
   }
   const roleJob = jobForCurrentRole(job);
-  card.append(heading, jobContext(roleJob), jobTimes(roleJob, false));
+  card.append(heading, jobContext(roleJob, profile && ownSlot(job)), jobTimes(roleJob, false));
   if (job.notes) card.append(node('p', job.notes, 'job-notes'));
   if (mobile(viewRole)) {
     for (const note of job.transport_job_notes || []) card.append(node('p', note.body, 'job-notes'));
@@ -1877,7 +1936,7 @@ async function refreshRecent(current) {
   const end = dateAt(week, 7 * 24).toISOString();
   const actor = profile.id;
   const completed = (columns, options) => client.from('jobs').select(columns, options)
-    .eq('status', 'Complete').or(`creator.eq.${actor},driver.eq.${actor},patrol.eq.${actor}`);
+    .eq('status', 'Complete').or(`creator.eq.${actor},driver.eq.${actor},patrol.eq.${actor},supervisor.eq.${actor}`);
   const target = recentJob;
   let historyPage = page;
   if (target) {
@@ -1965,7 +2024,7 @@ async function refreshRecent(current) {
 function jobsForView(query, access) {
   if (viewRole === 'post') return query.or('creator_session.eq.' + profile.session_id + ',and(creator_session.is.null,creator.eq.' + profile.id + ')');
   if (viewRole === 'patrol') {
-    query.eq('dispatch_role', 'patrol');
+    query.or('dispatch_role.eq.patrol,patrol_requested_at.not.is.null');
     if (access.patrol_post_id == null) query.eq('patrol_session', profile.session_id);
     else query.eq('patrol_queue_job', true);
   }
@@ -2022,13 +2081,47 @@ async function refreshActivity(current) {
   if (focusedRecord) recordsPanel.querySelector(`[data-activity-record-id="${focusedRecord}"] summary`)?.focus({preventScroll: true});
 }
 
+function renderSupervisorRequests(result) {
+  const queue = get('supervisorRequests');
+  const status = get('supervisorRequestStatus');
+  if (result.error) {
+    status.textContent = 'Could not refresh supervisor requests.';
+    return;
+  }
+  const jobs = result.data;
+  const waiting = jobs.filter(job => !job.supervisor_session).length;
+  const message = waiting ? waiting + (waiting === 1 ? ' request waiting' : ' requests waiting') : '';
+  if (status.textContent !== message) status.textContent = message;
+  updateUnreadBadges(jobs);
+  const key = JSON.stringify(jobs, omitUnreadCounts);
+  if (queue.dataset.jobs === key && queue.querySelector('.supervisor-request-cards')) return;
+  queue.dataset.jobs = key;
+  const cards = node('div', '', 'supervisor-request-cards');
+  queue.querySelector('.supervisor-request-cards')?.remove();
+  queue.append(cards);
+  for (const job of jobs) {
+    if (!job.supervisor_session) {
+      cards.append(driverItem(job, 'Claim request', () => mutate('update_dispatch_slot',
+        {p_id: job.id, p_role: 'supervisor', p_operation: 'claim'}, 'Request claimed.'), false));
+    } else if (ownSupervisor(job) && !job.supervisor_finished_at) {
+      cards.append(driverItem(job, 'Finish job', () => finishJobDialog(job), false, true));
+    } else cards.append(driverItem(job));
+  }
+  if (!jobs.length) cards.append(node('p', 'No open supervisor requests.', 'muted'));
+  updateJobTimers();
+}
+
 async function refreshSupervisorActivity(current) {
-  const [available, activeJob] = await Promise.all([
+  const [available, activeJob, requests] = await Promise.all([
     loadJobOptions(),
     client.from('jobs').select(jobListColumns).eq('dispatch_role', 'supervisor')
-      .eq('creator', profile.id).eq('creator_session', profile.session_id).eq('status', 'In progress').maybeSingle()
+      .eq('kind', 'activity').eq('creator', profile.id).eq('creator_session', profile.session_id)
+      .eq('status', 'In progress').maybeSingle(),
+    client.from('jobs').select(jobListColumns).eq('dispatch_role', 'supervisor').eq('kind', 'request')
+      .neq('status', 'Complete').order('created_at').order('id')
   ]);
   if (generation !== current) return;
+  renderSupervisorRequests(requests);
   if (activeJob.error) {
     get('submitJob').disabled = true;
     say('Could not load your current supervisor activity.');
@@ -2334,7 +2427,8 @@ async function showSession(session) {
   window.dispatchTheme.use(profile);
   get('manageProfile').hidden = false;
   say('');
-  await showView(elevated() ? 'operations' : profile.role);
+  activeProfile = profile.roles.includes(profile.selected_profile) ? profile.selected_profile : profile.role;
+  await showView(['admin','supervisor'].includes(activeProfile) ? 'operations' : activeProfile);
 }
 
 if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
@@ -3250,9 +3344,15 @@ function renderProfileChoices() {
       button.setAttribute('aria-expanded', String(!patrolProfilePicker.hidden));
       button.onclick = () => openPatrolProfilePicker(button);
     } else {
-      button.onclick = () => {
-        setPatrolPickerOpen(false);
+      button.onclick = async () => {
+        if (busy) return;
         closeMenus();
+        if (role === activeProfile && role === profile.selected_profile) return;
+        const session = loadedSessionId;
+        const error = await saveSelectedProfile(role);
+        if (!profile?.roles.includes(role) || loadedSessionId !== session) return;
+        if (error) return say(error);
+        profile.selected_profile = role;
         if (role === activeProfile) return;
         activeProfile = role;
         showView(['supervisor','admin'].includes(role) ? 'operations' : role);
