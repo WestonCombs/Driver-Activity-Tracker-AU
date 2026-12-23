@@ -32,6 +32,8 @@ const methods = new Map([
   ['rpc/update_dispatch_slot', ['POST']],
   ['rpc/request_driver_assistance', ['POST']],
   ['rpc/request_supervisor_support', ['POST']],
+  ['rpc/officer_request_action', ['POST']],
+  ['rpc/confirm_officer_response', ['POST']],
   ['rpc/finish_job', ['POST']],
   ['rpc/finish_job_with_comment', ['POST']],
   ['rpc/comment_on_job', ['POST']],

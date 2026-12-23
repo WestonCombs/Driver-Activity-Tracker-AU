@@ -125,7 +125,7 @@ export function setupMessenger(rpc, openCompletedJob) {
           ...direct.map(item => ({id:item.peer,title:name(people.find(person=>person.id===item.peer)),subtitle:item.body || 'Attachment'})),
           ...history.map(job=>({id:job.id,job:true,title:job.title,completed:job.status==='Complete',
             completedAt:job.completed_at || job.created_at, participants:job.participants,
-            subtitle:job.completed_at ? 'Finished ' + time(job.completed_at) : '● Active'}))
+            subtitle:job.completed_at ? (job.revoked_at ? 'Revoked ' : 'Finished ') + time(job.completed_at) : '● Active'}))
         ]);
       } else {
         const target = {p_target:String(thread.id)};

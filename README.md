@@ -141,7 +141,9 @@ Apply [officer-request-location.sql](supabase/officer-request-location.sql) afte
 
 ## Enable multiple request claims and Drop Job
 
-Apply [multi-job-dispatch.sql](supabase/multi-job-dispatch.sql) after the building self-assignment migration and before deploying the updated frontend. Drivers and Foot Patrol / Firewatch can claim multiple requests and drop their own unfinished claims. A dropped claim returns to its original queue and keeps the request's creation time. Each role can still run one self-started activity at a time.
+Apply [multi-job-dispatch.sql](supabase/multi-job-dispatch.sql) after the building self-assignment migration and before deploying the updated frontend. Drivers and Foot Patrol / Firewatch can claim multiple requests and drop their own unfinished claims. A dropped claim returns to its original queue and keeps the request's creation time.
+
+Apply [multiple-self-started-activities.sql](supabase/multiple-self-started-activities.sql) after the multiple request claim migration and before deploying the additional activity confirmation. Driver and Foot Patrol / Firewatch actions stay selectable even while jobs are in progress. Starting another self-started activity checks the current role's unfinished jobs and asks for confirmation if any exist; selecting No leaves the form and existing jobs unchanged. Claiming queued requests and reporting for duty do not use this warning. Officer and Supervisor behavior is unchanged. No Worker changes are required.
 
 ## Enable Shift Roster
 
@@ -169,3 +171,33 @@ Apply [job-chat-and-recent-requests.sql](supabase/job-chat-and-recent-requests.s
 ## Enable Supervisor assistance dispatch
 
 Apply [supervisor-assistance.sql](supabase/supervisor-assistance.sql) after the shift roster, supervisor activity, and job chat migrations. Deploy the gateway Worker, then the frontend. New **Supervisor assistance** requests appear in the **Supervisor requests** queue on **At a Glance**. The claiming supervisor can request Driver support and can request Foot Patrol / Firewatch when the officer submitted the request from a building-classified work location. Foot Patrol requests go to responders assigned to that building. The officer can track each responder from the original request, which completes after all requested roles finish.
+
+## Enable Officer request help actions
+
+Apply [officer-request-actions.sql](supabase/officer-request-actions.sql) after the Supervisor assistance and job chat migrations. Deploy `gateway/worker.js` and then the updated frontend. The blue question mark appears only on an officer's own open request cards, not in manager previews or on responder dashboards.
+
+- **Revoke Request** requires confirmation. It closes the job immediately and removes it from officer and responder queues, recent history, and the messenger list. Its original request, assignments, timestamps, and conversation are preserved for management. **At a Glance**, **More Details**, Excel exports, and the Admin audit log identify the request as revoked rather than successfully completed.
+- **Request Supervisor** adds the same job to the existing Supervisor requests queue. Original Driver/Foot Patrol routing and any claims remain intact. Completion requires the supervisor and originally requested responder(s) to finish. The help menu disables the supervisor action once requested, so repeated requests do not create duplicate jobs or claims.
+
+Apply [confirm-response.sql](supabase/confirm-response.sql) after the Officer request help actions migration, then deploy the gateway and frontend. **Confirm Response** appears first in the officer's help menu only while a Driver or Foot Patrol / Firewatch responder has an unfinished claim. The original requester confirms each active responder independently when both are assigned. The database records the actual confirmation time once per claim; dropping or replacing that claim clears only its confirmation. Finishing without confirming remains allowed, and any confirmation already made is retained when the job finishes. Managers see the timestamps in **At a Glance**, **More Details**, and Excel exports, and the Admin audit log records the confirmation event.
+
+In staging, verify that a pending request and a supervisor-only claim have no confirmation option, that Driver and Patrol claims expose it, and that the timestamp persists through refresh and completion. Drop a confirmed claim and verify the timestamp clears; claim again (including with the same account) and verify a new confirmation is possible. For a job with two responders, test confirming and dropping each independently. Attempt an RPC using a stale claim timestamp after drop/reclaim and confirm that it is rejected. Verify no confirmation is required for completion.
+
+Before production deployment, use separate officer, driver, patrol, supervisor, and admin sessions in staging. Verify pending and claimed requests can be revoked, a canceled confirmation changes nothing, another officer cannot act on the request ID, and a stale claim/finish after revocation is rejected. Verify that both standard and building requests can be escalated, that the supervisor claims the existing job ID, that completion waits for all requested roles in either finish order, and that repeated supervisor requests are harmless. Verify managers retain the revoked record, including its revoke timestamp and conversation, while ordinary participants no longer see it.
+
+### Troubleshoot Recent requests
+
+Recent requests is account-specific, includes only completed jobs, and uses the generated `jobs.history_at` column to navigate by completion week. Check the deployed schema in the Supabase SQL Editor with this read-only query:
+
+```sql
+select column_name, data_type, is_generated
+from information_schema.columns
+where table_schema = 'public' and table_name = 'jobs'
+  and column_name in ('history_at', 'supervisor');
+```
+
+- If `history_at` is missing, verify that [job-chat-and-recent-requests.sql](supabase/job-chat-and-recent-requests.sql) was applied.
+- If `supervisor` is missing, verify that [supervisor-assistance.sql](supabase/supervisor-assistance.sql) was applied. The frontend can still load history for requesters, drivers, and patrol participants while that column is unavailable, but the full supervisor feature requires the migration.
+- If both columns exist but requests still fail, inspect the browser console for the `Recent requests query failed` entry and its Supabase error code. If the API schema cache is stale, run `notify pgrst, 'reload schema';` in the SQL Editor.
+
+Apply missing migrations in order; do not rerun already-applied migrations. After deploying, verify history for an account with completed work and an account without completed work, previous/next week navigation, and opening a completed job from the messenger.
