@@ -288,10 +288,7 @@
           </div>
           <p id="optionScope" class="muted"></p>
           <input type="search" id="optionSearch" aria-label="Search options">
-          <div class="option-order-toolbar">
-            <button id="toggleOptionOrder" type="button" class="secondary" aria-controls="optionList" aria-pressed="false" hidden>Reorder options</button>
-            <p id="optionOrderStatus" role="status"></p>
-          </div>
+          <p id="optionOrderStatus" role="status"></p>
           <div id="optionList"></div>
         </section>
         <form id="optionEditor" class="option-panel">
@@ -362,7 +359,7 @@
         <input name="exactBuilding" maxlength="80">
       </label>
       <label class="entry-field">
-        <span class="entry-field-label"><span>Notes</span><span class="entry-field-status">Optional</span></span>
+        <span class="entry-field-label"><span>Notes</span><span id="notesStatus" class="entry-field-status">Optional</span></span>
         <textarea name="notes" maxlength="500" rows="3"></textarea>
       </label>
       <div class="entry-actions">
@@ -603,7 +600,6 @@
     <section id="transportConversationNotes" aria-label="Transport notes" hidden></section>
     <div id="messageList" role="log" aria-label="Job messages"></div>
   </div>
-  <p id="communicationReadOnly" class="muted" hidden>Messages are read-only after a job is finished.</p>
   <p id="communicationError" role="alert"></p>
   <form id="messageForm" hidden>
     <label>Message<textarea name="message" maxlength="1000" rows="2" required></textarea></label>

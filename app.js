@@ -166,11 +166,14 @@ const ownPatrol = job => job.patrol_session === profile.session_id;
 const ownRequest = job => job.creator_session ? job.creator_session === profile.session_id : job.creator === profile.id;
 const ownSupervisor = job => job.supervisor_session === profile.session_id;
 const supervisorRequest = job => job.dispatch_role === 'supervisor' && job.kind === 'request';
-const participates = job => ownRequest(job) || ownDriver(job) || ownPatrol(job) || ownSupervisor(job);
+const participates = job => [job.creator, job.driver, job.patrol, job.supervisor, job.deleted_by].includes(profile.id);
+const canUseJobChat = job => elevated() || (participates(job) && !job.revoked_at);
 const mobile = role => role === 'driver' || role === 'patrol';
 const actionChoices = role => choicesFor('action').filter(option => [role, 'shared'].includes(option.eligibility));
 const supervisorHome = () => profile?.role === 'supervisor' && viewRole === 'operations' && screen === 'glance';
 const entryActions = () => supervisorHome() ? choicesFor('supervisor_action') : actionChoices(viewRole);
+const statementAction = () => (viewRole === 'post' ? choicesFor('service') : entryActions())
+  .some(option => option.label === title.value && option.is_statement);
 const transportAction = () => supervisorHome() && entryActions().find(option => option.transport && option.label === title.value);
 const transportChoices = [['driver','transportDriver'],['patrol','transportPatrol'],['coverage','transportCoverage']];
 const slotOwner = job => viewRole === 'patrol' ? job.patrol : job.driver;
@@ -195,15 +198,16 @@ function options(select, values) {
 function syncLocation() {
   const action = entryActions().find(option => option.label === title.value);
   const transport = transportAction();
-  const show = viewRole === 'post' || Boolean(action?.requires_location || transport);
+  const statement = statementAction();
+  const show = !statement && (viewRole === 'post' || Boolean(action?.requires_location || transport));
   get('locationLabel').hidden = !show;
   location.required = show && !transport;
-  if (!show) location.value = '';
+  if (!show && viewRole !== 'post') location.value = '';
   const post = choicesFor('location').find(option => option.label === location.value);
   const places = post?.buildings || [];
   options(building, places);
-  get('buildingLabel').hidden = places.length === 0;
-  building.required = places.length > 0;
+  get('buildingLabel').hidden = !show || places.length === 0;
+  building.required = show && places.length > 0;
   get('transportFields').hidden = !transport;
   const exact = Boolean(transport && post?.isBuildingPost && !places.length);
   get('transportExact').hidden = !exact;
@@ -248,15 +252,27 @@ function syncEntryOptions() {
 
 function syncStaffEntryMode() {
   const staff = viewRole === 'post' || mobile(viewRole);
-  const activityInProgress = mobile(viewRole) && staffHasJobs;
+  const statement = staff && statementAction();
+  const activityInProgress = mobile(viewRole) && staffHasJobs && !statement;
   const help = get('activityEntryHelp');
   help.hidden = !activityInProgress;
   if (activityInProgress) title.setAttribute('aria-describedby', help.id);
   else title.removeAttribute('aria-describedby');
   const reporting = staff && title.value === dutyAction;
   notes.closest('label').hidden = reporting;
-  if (staff) get('submitJob').textContent = reporting ? 'Report for Duty'
-    : viewRole === 'post' ? 'Send request' : 'Start activity';
+  notes.required = statement;
+  get('notesStatus').textContent = statement ? 'Required' : 'Optional';
+  validateReportNotes();
+  if (staff) {
+    get('submitJob').textContent = reporting ? 'Report for Duty'
+      : statement ? 'Submit report' : viewRole === 'post' ? 'Send request' : 'Start activity';
+    get('submitJob').disabled = !canWork() ||
+      (viewRole === 'patrol' && !statement && !patrolBuildingLink.dataset.buildingNumber);
+  }
+}
+
+function validateReportNotes() {
+  notes.setCustomValidity(notes.required && !notes.value.trim() ? 'Enter notes for this report.' : '');
 }
 
 function officerLocationStorageKey() {
@@ -355,9 +371,8 @@ function syncOptionDestination() {
     : 'Choose who can perform this action to see where it will appear.';
 }
 
-let reorderingOptions = false;
-
 function drawOptionList() {
+  stopTouchOptionSorting?.();
   const list = get('optionList');
   const search = get('optionSearch').value.trim().toLowerCase();
   list.replaceChildren();
@@ -365,40 +380,16 @@ function drawOptionList() {
   const visibleChoices = choices.filter(option => option.label.toLowerCase().includes(search));
   const visibleIds = visibleChoices.map(option => option.id);
   let draggedId;
-  const orderToggle = get('toggleOptionOrder');
-  orderToggle.hidden = !reorderingOptions && choices.length < 2;
-  get('addOption').disabled = reorderingOptions;
-  orderToggle.setAttribute('aria-pressed', String(reorderingOptions));
-  orderToggle.textContent = reorderingOptions ? 'Done reordering' : 'Reorder options';
   get('optionListTitle').textContent = optionDashboards[optionDashboard].list + ' (' + choices.length + ')';
   for (const [index, option] of visibleChoices.entries()) {
     const label = {shared:'Shared', driver:'Driver only', patrol:'Foot only'}[option.eligibility]
       || classificationLabels[option.classification];
     const badge = label ? node('span', label, 'option-badge ' + (option.eligibility || option.classification)) : null;
-    if (reorderingOptions) {
-      const row = node('div', '', 'option-order-row');
-      row.dataset.optionId = option.id;
-      const name = node('div', '', 'option-order-name');
-      name.append(node('span', option.label));
-      if (badge) name.append(badge);
-      const controls = node('div', '', 'option-order-controls');
-      for (const [direction, symbol, offset] of [['up', '↑', -1], ['down', '↓', 2]]) {
-        const arrow = node('button', symbol, 'secondary');
-        arrow.type = 'button';
-        arrow.dataset.move = direction;
-        arrow.setAttribute('aria-label', 'Move ' + option.label + ' ' + direction);
-        arrow.disabled = direction === 'up' ? index === 0 : index === visibleIds.length - 1;
-        arrow.onclick = () => saveOptionOrder(visibleIds, option.id, index + offset, direction);
-        controls.append(arrow);
-      }
-      row.append(name, controls);
-      list.append(row);
-      continue;
-    }
     const button = node('button', option.label, 'option-row');
     button.type = 'button';
     button.dataset.optionId = option.id;
     button.draggable = visibleIds.length > 1;
+    button.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
     button.ondragstart = event => {
       if (busy) { event.preventDefault(); return; }
       draggedId = option.id;
@@ -440,13 +431,88 @@ function drawOptionList() {
     list.append(button);
   }
   if (!list.children.length) list.append(node('p', 'No matching options.', 'muted'));
+  if (visibleIds.length > 1) enableTouchOptionSorting(list, visibleIds);
 }
 
-async function saveOptionOrder(visibleIds, movedId, target, direction) {
+let stopTouchOptionSorting;
+
+function enableTouchOptionSorting(list, visibleIds) {
+  const listeners = new AbortController();
+  let drag;
+  const clear = () => {
+    if (!drag) return;
+    clearTimeout(drag.hold);
+    drag.row.classList.remove('dragging');
+    if (drag.target) delete drag.target.dataset.drop;
+    drag = undefined;
+  };
+  stopTouchOptionSorting = () => {
+    clear();
+    listeners.abort();
+  };
+  const on = (type, handler, passive = true) => {
+    list.addEventListener(type, handler, {passive, signal: listeners.signal});
+  };
+  on('touchstart', event => {
+    if (event.touches.length !== 1 || busy) return clear();
+    const row = event.target.closest('.option-row');
+    if (!row) return;
+    const {identifier, clientX, clientY} = event.touches[0];
+    drag = {row, identifier, clientX, clientY, active: false, hoverY: clientY};
+    drag.hold = setTimeout(() => {
+      drag.active = true;
+      row.classList.add('dragging');
+    }, 450);
+  });
+  on('contextmenu', event => {
+    if (drag) event.preventDefault();
+  }, false);
+  on('touchmove', event => {
+    if (!drag) return;
+    const touch = [...event.touches].find(touch => touch.identifier === drag.identifier);
+    if (!touch) return clear();
+    if (!drag.active) {
+      if (Math.hypot(touch.clientX - drag.clientX, touch.clientY - drag.clientY) > 10) clear();
+      return;
+    }
+    if (!event.cancelable) return clear();
+    event.preventDefault();
+    const {clientX, clientY} = touch;
+    if (list.scrollHeight > list.clientHeight) {
+      const bounds = list.getBoundingClientRect();
+      if (clientY < bounds.top + 28 && clientY < drag.hoverY) list.scrollBy(0, -24);
+      if (clientY > bounds.bottom - 28 && clientY > drag.hoverY) list.scrollBy(0, 24);
+    } else {
+      if (clientY < 64 && clientY < drag.hoverY) window.scrollBy(0, -24);
+      if (clientY > window.innerHeight - 64 && clientY > drag.hoverY) window.scrollBy(0, 24);
+    }
+    drag.hoverY = clientY;
+    if (drag.target) delete drag.target.dataset.drop;
+    const target = document.elementFromPoint(clientX, clientY)?.closest('.option-row');
+    drag.target = target && target !== drag.row && list.contains(target) ? target : null;
+    if (drag.target) {
+      const rect = target.getBoundingClientRect();
+      target.dataset.drop = clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    }
+  }, false);
+  on('touchend', event => {
+    if (!drag || ![...event.changedTouches].some(touch => touch.identifier === drag.identifier)) return;
+    const {row, target, active} = drag;
+    const position = target && visibleIds.findIndex(id => String(id) === target.dataset.optionId)
+      + Number(target.dataset.drop === 'after');
+    const id = visibleIds.find(id => String(id) === row.dataset.optionId);
+    if (active) event.preventDefault();
+    clear();
+    if (active && target) saveOptionOrder(visibleIds, id, position);
+  }, false);
+  on('touchcancel', clear);
+}
+
+async function saveOptionOrder(visibleIds, movedId, target) {
   if (busy || !elevated() || screen !== 'options' || catalogState !== 'shared') return;
   const source = visibleIds.indexOf(movedId);
   const destination = Math.min(target, visibleIds.length) - Number(source < target);
-  if (source === destination) return;
+  if (source < 0 || source === destination) return;
   const reordered = [...visibleIds];
   reordered.splice(source, 1);
   reordered.splice(destination, 0, movedId);
@@ -473,10 +539,7 @@ async function saveOptionOrder(visibleIds, movedId, target, direction) {
     busy = false;
     if (screen === 'options' && dashboard === optionDashboard) {
       const moved = get('optionList').querySelector(`[data-option-id="${movedId}"]`);
-      const focus = direction
-        ? moved?.querySelector(`[data-move="${direction}"]:enabled`) || moved?.querySelector('[data-move]:enabled') || get('toggleOptionOrder')
-        : moved;
-      focus?.focus();
+      moved?.focus();
     }
   }
 }
@@ -494,7 +557,7 @@ function editOption(option = null) {
   for (const [key,name] of transportChoices) fields[name].checked = option?.transport_options?.[key] === true;
   fields.buildings.value = option?.buildings.join('\n') ?? '';
   fields.buildingNumber.value = option?.building_number ?? '';
-  get('requiresLocationLabel').hidden = !action && config.category !== 'supervisor_action';
+  get('requiresLocationLabel').hidden = Boolean(option?.is_statement) || (!action && config.category !== 'supervisor_action');
   get('buildingsLabel').hidden = !location;
   get('optionTypes').hidden = !action && !location;
   get('optionTypeTitle').textContent = action ? 'Who can perform this action?' : 'Location classification';
@@ -552,7 +615,6 @@ function backToOptions() {
 
 function showOptionDashboard(dashboard) {
   optionDashboard = dashboard;
-  reorderingOptions = false;
   delete optionManager.dataset.editorOpen;
   get('optionDashboardSelect').value = dashboard;
   get('optionOrderStatus').textContent = '';
@@ -589,7 +651,7 @@ let patrolPickerTrigger;
 let patrolPreviewPostId;
 
 function loadJobOptions() {
-  return client.from('job_options').select('id,category,label,requires_location,buildings,classification,eligibility,isBuildingPost,building_number,transport,transport_options')
+  return client.from('job_options').select('id,category,label,requires_location,buildings,classification,eligibility,isBuildingPost,building_number,transport,transport_options,is_statement')
     .order('sort_position', {nullsFirst: false}).order('id');
 }
 
@@ -1017,9 +1079,15 @@ async function refreshShiftRoster(current) {
   if (focusedId) get(focusedId)?.focus({preventScroll: true});
 }
 
+const deletionLabel = job => 'Deleted by ' + (views[job.deleted_by_role] || 'Supervisor');
+const deletionDetail = job => deletionLabel(job) + ' (' + job.deleted_by_name + ')';
+const finishLabel = job => job.deleted_at ? deletionDetail(job)
+  : job.revoked_at ? 'Revoked' : job.is_statement ? 'Reported' : 'Finished';
+
 function badge(job, label = job.status) {
+  if (job.deleted_at) return node('span', deletionDetail(job), 'tag revoked');
   if (job.revoked_at) return node('span', 'Revoked', 'tag revoked');
-  return node('span', label, 'tag ' + job.status.toLowerCase().replace(' ', '-'));
+  return node('span', job.is_statement ? 'Reported' : label, 'tag ' + statuses[job.status]);
 }
 
 function showInformation(title, value) {
@@ -1082,11 +1150,15 @@ function jobContext(job, claimedByViewer = profile && ownDriver(job)) {
   return line;
 }
 
-function timeButton(label, timestamp) {
-  return informationButton(time(timestamp), label, format(timestamp));
+function glanceTime(timestamp, today) {
+  return dateKey(new Date(timestamp)) === today ? time(timestamp) : format(timestamp);
 }
 
-const jobStartLabel = job => job.kind === 'request' ? 'Requested' : 'Started';
+function timeButton(label, timestamp, today) {
+  return informationButton(today ? glanceTime(timestamp, today) : time(timestamp), label, format(timestamp));
+}
+
+const jobStartLabel = job => job.is_statement ? 'Submitted' : job.kind === 'request' ? 'Requested' : 'Started';
 
 function responseSlots(job) {
   if (job.kind !== 'request') return [];
@@ -1104,6 +1176,7 @@ function responseConfirmationEntries(job) {
 }
 
 function jobTimes(job, showFinished = true) {
+  const today = screen === 'glance' ? dateKey(new Date()) : undefined;
   const line = node('p', '', 'muted job-times');
   const entries = [[jobStartLabel(job), job.created_at]];
   if (job.claimed_at && (job.kind === 'request' || Date.parse(job.claimed_at) !== Date.parse(job.created_at))) {
@@ -1111,10 +1184,10 @@ function jobTimes(job, showFinished = true) {
   }
   if (job.supervisor_requested_at) entries.push(['Supervisor requested', job.supervisor_requested_at]);
   if (viewRole === 'post' || elevated()) entries.push(...responseConfirmationEntries(job));
-  if (showFinished && job.completed_at) entries.push([job.revoked_at ? 'Revoked' : 'Finished', job.completed_at]);
+  if (showFinished && job.completed_at && !job.is_statement) entries.push([finishLabel(job), job.completed_at]);
   for (const [label, timestamp] of entries) {
     const entry = node('span', label + ' ');
-    entry.append(timeButton(label, timestamp));
+    entry.append(timeButton(label, timestamp, today));
     line.append(entry);
   }
   return line;
@@ -1247,7 +1320,7 @@ function atEndOfConversation() {
 
 async function markMessagesRead(current) {
   if (!current || current !== conversation || !communicationDialog.open || document.hidden ||
-    !current.participant || !current.latest || current.reading ||
+    !current.canMessage || !current.latest || current.reading ||
     current.readThrough === current.latest || !atEndOfConversation()) return;
   const through = current.latest;
   current.reading = true;
@@ -1322,7 +1395,7 @@ messageForm.onsubmit = async event => {
   const input = messageForm.elements.message;
   const draft = input.value;
   const body = draft.trim();
-  if (!current || !body || current.sending) return;
+  if (!current?.canMessage || !body || current.sending) return;
   current.sending = true;
   sendJobMessage.disabled = true;
   sendJobMessage.textContent = 'Sending…';
@@ -1357,11 +1430,9 @@ function communicateButton(job) {
   button.append(unread);
   setUnreadBadge(button, Number(job.unread_job_messages || 0));
   button.onclick = () => {
-    conversation = {job, participant: participates(job)};
+    conversation = {job, canMessage: canUseJobChat(job)};
     get('communicationTitle').textContent = job.title;
-    const canMessage = canWork() || (supervisorHome() && ownSupervisor(job));
-    messageForm.hidden = !conversation.participant || job.status === 'Complete' || !canMessage;
-    get('communicationReadOnly').hidden = job.status !== 'Complete';
+    messageForm.hidden = !conversation.canMessage;
     messageForm.reset();
     sendJobMessage.disabled = false;
     sendJobMessage.textContent = 'Send';
@@ -1631,7 +1702,7 @@ function driverItem(job, action, handler, disabled, current = false) {
       {p_id: job.id, p_role: supervisorSlot ? 'supervisor' : viewRole, p_operation: 'drop'}, 'Job returned to the queue.');
     actions.append(drop);
   }
-  if (participates(job) || elevated()) actions.append(communicateButton(job));
+  if (canUseJobChat(job)) actions.append(communicateButton(job));
   if (actions.childElementCount) card.append(actions);
   return card;
 }
@@ -1669,7 +1740,7 @@ function eventDetails(job) {
   identity.append(node('p', `${id} · ${type}`, 'event-meta'), node('strong', title, 'event-title'));
   heading.append(identity, badge(job));
 
-  const assignment = [['Location', location]];
+  const assignment = job.is_statement ? [['Reported by', jobPerson(job, false)]] : [['Location', location]];
   const timing = [[jobStartLabel(job), started]];
   if (job.kind === 'request') assignment.push(['Requested by', jobPerson(job, false)]);
   if (supervisorRequest(job)) {
@@ -1677,18 +1748,21 @@ function eventDetails(job) {
     if (job.supervisor_claimed_at) timing.push(['Supervisor claimed', format(job.supervisor_claimed_at)]);
     if (job.supervisor_finished_at) timing.push(['Supervisor finished', format(job.supervisor_finished_at)]);
   }
-  if (job.dispatch_role === 'patrol' || job.patrol_requested_at) {
+  if (!job.is_statement && (job.dispatch_role === 'patrol' || job.patrol_requested_at)) {
     assignment.push([views.patrol, job.patrol_name || 'Unassigned']);
     if (job.patrol_claimed_at) timing.push(['Patrol claimed', format(job.patrol_claimed_at)]);
     if (job.patrol_finished_at) timing.push(['Patrol finished', format(job.patrol_finished_at)]);
   }
   if (job.assistance_requested_at) assignment.push(['Driver assistance', jobPerson(job, true)]);
-  else if (!supervisorRequest(job) && job.dispatch_role !== 'patrol') assignment.push(['Assigned to', jobPerson(job, true)]);
+  else if (!job.is_statement && !supervisorRequest(job) && job.dispatch_role !== 'patrol') assignment.push(['Assigned to', jobPerson(job, true)]);
   if (job.claimed_at) timing.push([job.dispatch_role !== 'driver' ? 'Driver claimed' : 'Claimed', format(job.claimed_at)]);
   if (job.driver_finished_at && job.dispatch_role !== 'driver') timing.push(['Driver finished', format(job.driver_finished_at)]);
   if (job.supervisor_requested_at) timing.push(['Supervisor requested', format(job.supervisor_requested_at)]);
   timing.push(...responseConfirmationEntries(job).map(([label, timestamp]) => [label, format(timestamp)]));
-  if (job.completed_at) timing.push([job.revoked_at ? 'Revoked' : 'Finished', completed], ['Duration', elapsed]);
+  if (job.completed_at && !job.is_statement) {
+    timing.push([finishLabel(job), completed]);
+    if (!job.deleted_at) timing.push(['Duration', elapsed]);
+  }
 
   panel.append(heading, eventSection('Assignment', assignment), eventSection('Timing', timing));
   if (job.notes?.trim()) {
@@ -1696,11 +1770,29 @@ function eventDetails(job) {
     note.append(node('h3', 'Notes'), node('p', notes));
     panel.append(note);
   }
-  panel.append(communicateButton(job));
+  const actions = node('div', '', 'event-actions');
+  if (elevated() && job.status !== 'Complete') {
+    const remove = node('button', 'Delete', 'secondary delete-job');
+    remove.type = 'button';
+    remove.onclick = async () => {
+      const person = profile;
+      if (busy || dialog.open || screen !== 'glance' || !elevated()) return;
+      const summary = [job.title, where(job), 'Created ' + format(job.created_at),
+        'Created by ' + (job.requester_profile?.nickname || job.requester_profile?.full || job.requester),
+        job.status].filter(Boolean).join(' · ');
+      if (await confirmAction('Are you sure you want to delete this job?', 'Yes, delete', summary) &&
+        profile === person && screen === 'glance' && elevated()) {
+        await save(() => client.rpc('delete_unfinished_job', {p_id: job.id}), 'Job deleted.');
+      }
+    };
+    actions.append(remove);
+  }
+  actions.append(communicateButton(job));
+  panel.append(actions);
   return panel;
 }
 
-function sheet(jobs, hasNext) {
+function sheet(jobs, today, historyHasNext) {
   const table = activityTable(['', 'Created', 'Details', 'Assignee', 'Status'], 'compact-table');
   // Preserve the table structure for assistive technology when rows become grids.
   table.setAttribute('role', 'table');
@@ -1716,7 +1808,7 @@ function sheet(jobs, hasNext) {
     const toggle = node('button', '', 'secondary row-toggle');
     toggle.type = 'button';
     row.insertCell().append(toggle);
-    row.insertCell().append(timeButton(jobStartLabel(job), job.created_at));
+    row.insertCell().append(timeButton(jobStartLabel(job), job.created_at, today));
     const service = row.insertCell();
     service.append(node('strong', job.title));
     const context = node('small');
@@ -1725,14 +1817,14 @@ function sheet(jobs, hasNext) {
     service.append(context);
     const assignee = node('span', 'Assigned to ', 'compact-assignee-label');
     assignee.setAttribute('aria-hidden', 'true');
-    row.insertCell().append(assignee, jobAssignees(job));
+    row.insertCell().append(assignee, job.is_statement ? '—' : jobAssignees(job));
     const status = row.insertCell();
     status.append(badge(job));
-    const statusTime = job.completed_at || job.claimed_at;
-    if (statusTime) status.append(node('small', time(statusTime), 'muted'));
+    const statusTime = !job.is_statement && (job.completed_at || firstClaim(job));
+    if (statusTime) status.append(node('small', glanceTime(statusTime, today), 'muted'));
     for (const [label, timestamp] of responseConfirmationEntries(job)) {
       const confirmation = node('small', label + ' ', 'response-confirmation');
-      confirmation.append(timeButton(label, timestamp));
+      confirmation.append(timeButton(label, timestamp, today));
       status.append(confirmation);
     }
     row.setAttribute('role', 'row');
@@ -1762,8 +1854,8 @@ function sheet(jobs, hasNext) {
   }
   const wrap = node('div', '', 'sheet');
   if (jobs.length) wrap.append(table);
-  else wrap.append(node('p', 'No activity for this selection.', 'empty-state'));
-  appendPaging(wrap, page, hasNext);
+  else wrap.append(node('p', historyHasNext === undefined ? 'No open jobs.' : 'No closed jobs for this selection.', 'empty-state'));
+  if (historyHasNext !== undefined) appendPaging(wrap, page, historyHasNext);
   return wrap;
 }
 
@@ -1795,12 +1887,12 @@ function activityValues(job) {
     : supervisor ? requester : patrol
     ? [job.patrol_name || '—', ...(job.assistance_requested_at ? [driver] : [])].join(' / ') : driver;
   return [(request ? 'REQ-' : 'ACT-') + String(job.id).padStart(3, '0'),
-    request ? 'Request' : supervisor ? 'Supervisor activity' : patrol ? 'Foot Patrol / Firewatch activity' : 'Driver activity',
-    request ? requester : '—', where(job) || '—',
-    job.title, assigned, job.revoked_at ? 'Revoked' : job.status, format(job.created_at),
+    job.is_statement ? 'Report' : request ? 'Request' : supervisor ? 'Supervisor activity' : patrol ? 'Foot Patrol / Firewatch activity' : 'Driver activity',
+    request || job.is_statement ? requester : '—', where(job) || '—',
+    job.title, assigned, job.deleted_at || job.is_statement || job.revoked_at ? finishLabel(job) : job.status, format(job.created_at),
     request ? format(firstClaim(job)) : '-',
     responseConfirmationEntries(job).map(([label, timestamp]) => label + ': ' + format(timestamp)).join('; ') || '-',
-    format(job.completed_at), job.completed_at ? duration(job) : '-',
+    format(job.completed_at), job.completed_at && !job.is_statement && !job.deleted_at ? duration(job) : '-',
     job.notes || '—'];
 }
 
@@ -1832,26 +1924,33 @@ function activityRecordCard(job, values) {
   identity.append(node('small', id + ' · ' + type, 'muted'), node('strong', title));
   if (location !== '—') identity.append(node('span', location, 'muted'));
   summary.append(identity, badge(job));
-  const assignment = [['Assigned to', jobAssignees(job)]];
+  const assignment = job.is_statement ? [['Reported by', jobPerson(job, false)]]
+    : [['Assigned to', jobAssignees(job)]];
   if (job.kind === 'request') assignment.unshift(['Requested by', jobPerson(job, false)]);
   const timing = [[jobStartLabel(job), started]];
   if (claimed !== '—') timing.push(['Claimed', claimed]);
   if (job.supervisor_requested_at) timing.push(['Supervisor requested', format(job.supervisor_requested_at)]);
   timing.push(...responseConfirmationEntries(job).map(([label, timestamp]) => [label, format(timestamp)]));
-  if (completed !== '-') timing.push([job.revoked_at ? 'Revoked' : 'Completed', completed], ['Duration', elapsed]);
+  if (job.completed_at && !job.is_statement) {
+    timing.push([finishLabel(job), completed]);
+    if (!job.deleted_at) timing.push(['Duration', elapsed]);
+  }
   record.append(summary, eventSection('Assignment', assignment), eventSection('Timing', timing));
   if (job.notes?.trim()) {
     const section = node('section', '', 'event-section event-notes');
     section.append(node('h3', 'Notes'), node('p', notes));
     record.append(section);
   }
+  const actions = node('div', '', 'event-actions');
+  actions.append(communicateButton(job));
+  record.append(actions);
   return record;
 }
 
 function detailedSheet(jobs, counts, hasNext) {
   const wrap = activitySummary(counts);
   if (jobs.length) {
-    const table = activityTable(activityColumns, 'activity-table');
+    const table = activityTable([...activityColumns, 'Messages'], 'activity-table');
     const scroll = node('div', '', 'activity-scroll detailed-activity-scroll');
     scroll.tabIndex = 0;
     scroll.setAttribute('role', 'region');
@@ -1860,13 +1959,14 @@ function detailedSheet(jobs, counts, hasNext) {
     const cards = node('div', '', 'activity-record-cards');
     for (const job of [...jobs].sort(newestFirst)) {
       const row = body.insertRow();
-      row.className = 'activity-row-' + (job.revoked_at ? 'revoked' : statuses[job.status]);
+      row.className = 'activity-row-' + (job.revoked_at || job.deleted_at ? 'revoked' : statuses[job.status]);
       const values = activityValues(job);
       cards.append(activityRecordCard(job, values));
-      if (job.kind === 'request') values[activityColumns.indexOf('Requested by')] = jobPerson(job, false);
-      values[activityColumns.indexOf('Assigned to')] = jobAssignees(job);
+      if (job.kind === 'request' || job.is_statement) values[activityColumns.indexOf('Requested by')] = jobPerson(job, false);
+      values[activityColumns.indexOf('Assigned to')] = job.is_statement ? '—' : jobAssignees(job);
       values[activityColumns.indexOf('Status')] = badge(job);
       for (const value of values) row.insertCell().append(value);
+      row.insertCell().append(communicateButton(job));
     }
     const hint = node('p', 'Scroll across to see every column.', 'activity-scroll-hint muted');
     hint.id = 'activityScrollHint';
@@ -2056,9 +2156,9 @@ function completedJobCard(job) {
   const card = node('article', '', 'item completed-job');
   const heading = node('div', '', 'completed-job-heading');
   heading.append(node('h5', job.title, 'completed-job-title'));
-  if (job.completed_at) {
-    const label = job.revoked_at ? 'Revoked' : 'Finished';
-    const finished = node('p', label + ' ', 'completed-job-finished' + (job.revoked_at ? ' revoked-history' : ''));
+  if (job.completed_at && !job.is_statement) {
+    const label = finishLabel(job);
+    const finished = node('p', label + ' ', 'completed-job-finished' + (job.revoked_at || job.deleted_at ? ' revoked-history' : ''));
     finished.append(timeButton(label, job.completed_at));
     heading.append(finished);
   }
@@ -2069,7 +2169,7 @@ function completedJobCard(job) {
     for (const note of job.transport_job_notes || []) card.append(node('p', note.body, 'job-notes'));
   }
   dispatchDetails(card, job);
-  if (!mobile(viewRole) || participates(job) || elevated()) card.append(communicateButton(job));
+  if (canUseJobChat(job)) card.append(communicateButton(job));
   return card;
 }
 
@@ -2093,8 +2193,7 @@ function recentHistoryError(error) {
   say(recentErrorNotice);
 }
 
-async function loadRecentHistory({actor, start, end, target, historyPage}, includeSupervisor = true) {
-  const participants = ['creator', 'driver', 'patrol', ...(includeSupervisor ? ['supervisor'] : [])];
+async function loadRecentHistory({actor, start, end, target, historyPage}, participants) {
   const completed = (columns, options) => client.from('jobs').select(columns, options)
     .eq('status', 'Complete').or(participants.map(role => role + '.eq.' + actor).join(','));
   if (target) {
@@ -2121,14 +2220,16 @@ async function refreshRecent(current) {
   const target = recentJob;
   const query = {actor: profile.id, start: dateAt(week).toISOString(),
     end: dateAt(week, 7 * 24).toISOString(), target, historyPage: page};
-  let history = await loadRecentHistory(query);
-  if (current !== generation) return;
-  // The frontend can be deployed before the supervisor-assistance SQL migration.
-  // Only retry for a confirmed missing column; keep the account/status filters intact.
-  if (missingRecentColumn(history.error, 'supervisor')) {
-    history = await loadRecentHistory(query, false);
+  const participants = ['creator', 'driver', 'patrol', 'supervisor', 'deleted_by'];
+  let history;
+  // Preserve account filtering when opening history against an older schema.
+  for (;;) {
+    history = await loadRecentHistory(query, participants);
+    if (current !== generation) return;
+    const missing = participants.slice(3).find(column => missingRecentColumn(history.error, column));
+    if (!missing) break;
+    participants.splice(participants.indexOf(missing), 1);
   }
-  if (current !== generation) return;
   if (history.error) return recentHistoryError(history.error);
   clearRecentHistoryError();
   const {result, earlier, later, historyPage} = history;
@@ -2210,14 +2311,33 @@ function jobsForView(query, access) {
   return query;
 }
 
+async function loadOpenGlanceJobs(current) {
+  const jobs = [];
+  const batchSize = 200;
+  let beforeId;
+  while (current === generation) {
+    const query = client.from('jobs').select(jobListColumns).neq('status', 'Complete')
+      .order('id', {ascending: false}).limit(batchSize);
+    if (beforeId !== undefined) query.lt('id', beforeId);
+    const {data, error} = await query;
+    if (error) return {error};
+    jobs.push(...data);
+    if (data.length < batchSize) break;
+    beforeId = data.at(-1).id;
+  }
+  return {data: jobs.sort(newestFirst)};
+}
+
 async function refreshActivity(current) {
   const selection = activitySelection;
   const detailed = screen === 'details';
   const today = dateKey(new Date());
   const start = dateAt(selection.date);
   const tomorrow = dateAt(selection.date, 24);
-  const [records, earlier, later, revoked, ...totals] = await Promise.all([
-    activityQuery(client.from('jobs').select(jobListColumns), selection)
+  const recordsQuery = activityQuery(client.from('jobs').select(jobListColumns), selection);
+  if (!detailed) recordsQuery.eq('status', 'Complete').is('deleted_at', null);
+  const [records, earlier, later, revoked, deleted, open, ...totals] = await Promise.all([
+    recordsQuery
       .order('created_at', {ascending: false}).order('id', {ascending: false})
       .range(page * activityPageSize, (page + 1) * activityPageSize),
     client.from('jobs').select('created_at').lt('created_at', start.toISOString())
@@ -2228,12 +2348,15 @@ async function refreshActivity(current) {
       : {data: []},
     activityQuery(client.from('jobs').select('id', {count: 'exact'}), selection)
       .not('revoked_at', 'is', null).limit(1),
+    activityQuery(client.from('jobs').select('id', {count: 'exact', head: true}), selection)
+      .not('deleted_at', 'is', null),
+    detailed ? {data: []} : loadOpenGlanceJobs(current),
     ...Object.keys(statuses).map(status =>
       activityQuery(client.from('jobs').select('id', {count: 'exact', head: true}), selection)
         .eq('status', status))
   ]);
   if (generation !== current) return;
-  if ([records, earlier, later, ...totals].some(result => result.error) ||
+  if ([records, earlier, later, deleted, open, ...totals].some(result => result.error) ||
     (revoked.error && !missingRecentColumn(revoked.error, 'revoked_at'))) {
     say('Could not refresh activity. Check your connection.');
     return;
@@ -2251,14 +2374,19 @@ async function refreshActivity(current) {
     counts.Complete = Math.max(0, counts.Complete - revoked.count);
     counts.Revoked = revoked.count;
   }
-  updateUnreadBadges(records.data);
-  const key = JSON.stringify([page, records.data, counts], omitUnreadCounts);
+  counts.Complete = Math.max(0, counts.Complete - deleted.count);
+  if (detailed) counts.Deleted = deleted.count;
+  updateUnreadBadges([...records.data, ...open.data]);
+  const key = JSON.stringify([today, page, records.data, open.data, counts], omitUnreadCounts);
   if (key === previousRows) return;
   previousRows = key;
   const jobs = records.data.slice(0, activityPageSize);
   const hasNext = records.data.length > activityPageSize;
   const focusedRecord = document.activeElement?.closest('.activity-record')?.dataset.activityRecordId;
-  const content = detailed ? [detailedSheet(jobs, counts, hasNext)] : [activitySummary(counts), sheet(jobs, hasNext)];
+  const content = detailed ? [detailedSheet(jobs, counts, hasNext)] : [
+    node('h3', 'Open jobs'), sheet(open.data, today),
+    activitySummary(counts), node('h3', 'Closed jobs'), sheet(jobs, today, hasNext)
+  ];
   const recordsPanel = get('records');
   recordsPanel.replaceChildren(...content);
   if (focusedRecord) recordsPanel.querySelector(`[data-activity-record-id="${focusedRecord}"] summary`)?.focus({preventScroll: true});
@@ -2276,7 +2404,7 @@ function renderSupervisorRequests(result) {
   const message = waiting ? waiting + (waiting === 1 ? ' request waiting' : ' requests waiting') : '';
   if (status.textContent !== message) status.textContent = message;
   updateUnreadBadges(jobs);
-  const key = JSON.stringify(jobs, omitUnreadCounts);
+  const key = JSON.stringify([dateKey(new Date()), jobs], omitUnreadCounts);
   if (queue.dataset.jobs === key && queue.querySelector('.supervisor-request-cards')) return;
   queue.dataset.jobs = key;
   const cards = node('div', '', 'supervisor-request-cards');
@@ -2322,7 +2450,7 @@ async function refreshSupervisorActivity(current) {
   entry.hidden = Boolean(job);
   get('submitJob').disabled = Boolean(job || available.error || !entryActions().length);
   if (available.error) say('Could not load supervisor actions.');
-  const key = JSON.stringify(job, omitUnreadCounts);
+  const key = JSON.stringify([dateKey(new Date()), job], omitUnreadCounts);
   if (key !== supervisorActivityKey) {
     supervisorActivityKey = key;
     const active = get('active');
@@ -2474,8 +2602,6 @@ async function refresh() {
   const mine = isMobile ? jobs.filter(job => ownSlot(job) && !slotFinished(job)) : [];
   staffHasJobs = mine.length > 0;
   syncStaffEntryMode();
-  get('submitJob').disabled = !canWork() ||
-    (viewRole === 'patrol' && access.data.patrol_post_id == null);
   entry.hidden = false;
   if (mine.length) active.append(node('h3', 'Your current jobs'), ...mine.map(job =>
     driverItem(job, 'Finish job', () => finishJobDialog(job), !canWork(), true)));
@@ -2738,11 +2864,6 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     else event.target.value = optionDashboard;
   };
   get('optionSearch').oninput = drawOptionList;
-  get('toggleOptionOrder').onclick = () => {
-    reorderingOptions = !reorderingOptions;
-    get('optionOrderStatus').textContent = '';
-    drawOptionList();
-  };
   get('addOption').onclick = () => openOptionEditor();
   get('backToOptions').onclick = backToOptions;
   get('cancelOption').onclick = () => {
@@ -2779,7 +2900,8 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
       return;
     }
     const values = {label, buildings,
-      requires_location: (category === 'action' || category === 'supervisor_action') && fields.requiresLocation.checked,
+      requires_location: !existing?.is_statement &&
+        (category === 'action' || category === 'supervisor_action') && fields.requiresLocation.checked,
       classification: category === 'location' ? type : null, eligibility: category === 'action' ? type : null,
       building_number: buildingPost ? Number(number) : null};
     if (existing?.transport) values.transport_options = Object.fromEntries(
@@ -2835,6 +2957,7 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     rememberOfficerLocation();
   };
   building.onchange = () => rememberOfficerLocation();
+  notes.oninput = validateReportNotes;
   for (const [,name] of transportChoices) entry.elements[name].onchange = syncTransportNotes;
   entry.onsubmit = async event => {
     event.preventDefault();
@@ -2846,8 +2969,10 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
       if (entry.reportValidity()) await reportForDuty();
       return;
     }
-    if (mobile(role)) {
-      if (!entry.reportValidity() || !canWork()) return;
+    const statement = statementAction();
+    if (!entry.reportValidity()) return;
+    if (mobile(role) && !statement) {
+      if (!canWork()) return;
       const selection = [title.value, location.value, building.value, notes.value];
       const patrolNumber = patrolBuildingLink.dataset.buildingNumber;
       checkingActivityStart = true;
@@ -2862,16 +2987,16 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
         [title.value, location.value, building.value, notes.value].some((value, index) => value !== selection[index]) ||
         (role === 'patrol' && patrolBuildingLink.dataset.buildingNumber !== patrolNumber)) return;
     }
-    if (role === 'post' && (!entry.reportValidity() || !await confirmOfficerLocation(person))) return;
+    if (role === 'post' && !statement && !await confirmOfficerLocation(person)) return;
     const submittedFrom = generation;
     const requestCards = () => [...get('records').querySelectorAll('[data-job-id]')];
     const existingIds = new Set(requestCards().map(card => card.dataset.jobId));
     const job = {
-      p_title: title.value, p_location: location.value, p_building: building.value,
+      p_title: title.value, p_location: statement ? '' : location.value, p_building: statement ? '' : building.value,
       p_notes: notes.value.trim()
     };
     const destination = where({location: job.p_location, building: job.p_building});
-    const confirmation = role === 'post'
+    const confirmation = statement ? 'Report submitted.' : role === 'post'
       ? `Request sent for ${job.p_title}${destination ? ' at ' + destination : ''}.`
       : 'Activity started.';
     const transport = transportAction();
@@ -2888,6 +3013,8 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
       if (role === 'post') {
         title.value = '';
         notes.value = '';
+        syncStaffEntryMode();
+        syncLocation();
         requestCards().reverse().find(card => !existingIds.has(card.dataset.jobId)
           && card.dataset.title === job.p_title && card.dataset.destination === destination)?.focus();
       } else {
