@@ -23,6 +23,7 @@ const methods = new Map([
   ['rpc/staff_role', ['POST']],
   ['rpc/operator_controls_enabled', ['POST']],
   ['rpc/create_job', ['POST']],
+  ['rpc/delete_unfinished_job', ['POST']],
   ['rpc/start_supervisor_activity', ['POST']],
   ['rpc/start_transport', ['POST']],
   ['rpc/transport_notes', ['POST']],

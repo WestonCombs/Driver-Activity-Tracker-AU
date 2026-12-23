@@ -157,7 +157,7 @@ Apply [selected-profile.sql](supabase/selected-profile.sql) after the display se
 
 ## Enable custom option order
 
-Apply [option-order.sql](supabase/option-order.sql) and deploy the updated gateway Worker before deploying the frontend. In **Dashboard Configuration**, supervisors and admins can drag items or use Alt + Up and Alt + Down. Staff dropdowns follow the saved order. Driver and Foot Patrol / Firewatch filter the same action list, so moving a shared action can affect both. New options appear at the end.
+Apply [option-order.sql](supabase/option-order.sql) and deploy the updated gateway Worker before deploying the frontend. In **Dashboard Configuration**, supervisors and admins can drag items, hold and drag on a touch screen, or use Alt + Up and Alt + Down. Staff dropdowns follow the saved order. Driver and Foot Patrol / Firewatch filter the same action list, so moving a shared action can affect both. New options appear at the end.
 
 ## Enable supervisor activities
 
@@ -184,6 +184,14 @@ Apply [confirm-response.sql](supabase/confirm-response.sql) after the Officer re
 In staging, verify that a pending request and a supervisor-only claim have no confirmation option, that Driver and Patrol claims expose it, and that the timestamp persists through refresh and completion. Drop a confirmed claim and verify the timestamp clears; claim again (including with the same account) and verify a new confirmation is possible. For a job with two responders, test confirming and dropping each independently. Attempt an RPC using a stale claim timestamp after drop/reclaim and confirm that it is rejected. Verify no confirmation is required for completion.
 
 Before production deployment, use separate officer, driver, patrol, supervisor, and admin sessions in staging. Verify pending and claimed requests can be revoked, a canceled confirmation changes nothing, another officer cannot act on the request ID, and a stale claim/finish after revocation is rejected. Verify that both standard and building requests can be escalated, that the supervisor claims the existing job ID, that completion waits for all requested roles in either finish order, and that repeated supervisor requests are harmless. Verify managers retain the revoked record, including its revoke timestamp and conversation, while ordinary participants no longer see it.
+
+### Open jobs, reports, and job messaging
+
+Apply [glance-reports-and-job-chat.sql](supabase/glance-reports-and-job-chat.sql) after [confirm-response.sql](supabase/confirm-response.sql). Deploy the updated Cloudflare Worker, then the frontend. The Worker allows the new delete endpoint.
+
+**At a Glance** shows open jobs across all shifts and dates. Expand an open job to delete it as a supervisor or admin. The action removes it from the open queues and records who deleted it. The record and its conversation remain available in **More Details**, and in **Recent requests** and **Messages** for the involved accounts, including the person who deleted it.
+
+**Report an Incident** and **Report an Observation** are available to Officers, Drivers, and Foot Patrol / Firewatch. Both require notes and go straight into the activity log. Participants can message on jobs after closure, and supervisors and admins can use **Communicate** on jobs across the dashboard.
 
 ### Troubleshoot Recent requests
 

@@ -61,6 +61,7 @@ export function setupMessenger(rpc, openCompletedJob) {
       const details = make('span','');
       details.append(make('strong',item.title),make('small',item.subtitle));
       const avatar = make('span', item.job ? '▣' : item.title.slice(0, 1), 'messenger-avatar');
+      if (item.jobState) avatar.classList.add('messenger-job-' + item.jobState);
       avatar.setAttribute('aria-hidden', 'true');
       row.append(avatar, details);
       row.onclick = () => {
@@ -103,14 +104,14 @@ export function setupMessenger(rpc, openCompletedJob) {
       get('New').hidden = !inbox || !flags.direct;
       get('SearchLabel').hidden = !searching;
       const title = thread?.title || (searching ? 'New message' : 'Messages');
-      const linked = Boolean(thread?.job && thread.completed);
+      const linked = Boolean(thread?.job && thread.completed && thread.inRecentRequests);
       get('Title').textContent = title;
       get('Title').hidden = linked;
       get('JobLink').textContent = title;
       get('JobLink').hidden = !linked;
       get('Participants').hidden = !thread?.job || !thread.participants?.length;
       get('Participants').textContent = thread?.participants?.join(', ') || '';
-      get('Compose').hidden = !thread || Boolean(thread.completed);
+      get('Compose').hidden = !thread;
       get('Plus').hidden = !flags.files;
       if (searching || (inbox && flags.direct)) {
         people = await call('people');
@@ -123,9 +124,19 @@ export function setupMessenger(rpc, openCompletedJob) {
         if (revision !== current) return;
         showRows([
           ...direct.map(item => ({id:item.peer,title:name(people.find(person=>person.id===item.peer)),subtitle:item.body || 'Attachment'})),
-          ...history.map(job=>({id:job.id,job:true,title:job.title,completed:job.status==='Complete',
-            completedAt:job.completed_at || job.created_at, participants:job.participants,
-            subtitle:job.completed_at ? (job.revoked_at ? 'Revoked ' : 'Finished ') + time(job.completed_at) : '● Active'}))
+          ...history.map(job => {
+            const completed = job.status === 'Complete';
+            const deleted = Boolean(job.deleted_at);
+            const label = deleted
+              ? 'Deleted by ' + (job.deleted_by_role === 'admin' ? 'Admin' : 'Supervisor') + ' (' + job.deleted_by_name + ')'
+              : job.revoked_at ? 'Revoked' : job.is_statement ? 'Reported' : completed ? 'Finished' : job.status;
+            return {id: job.id, job: true, title: job.title, completed,
+              inRecentRequests: job.in_recent_requests, completedAt: job.completed_at || job.created_at,
+              participants: job.participants,
+              jobState: deleted ? 'deleted' : job.revoked_at ? '' : completed ? 'complete'
+                : job.status === 'In progress' ? 'in-progress' : '',
+              subtitle: job.completed_at ? label + ' · ' + time(job.completed_at) : label};
+          })
         ]);
       } else {
         const target = {p_target:String(thread.id)};
@@ -205,7 +216,7 @@ export function setupMessenger(rpc, openCompletedJob) {
   };
   get('Search').oninput = showSearch;
   get('JobLink').onclick = () => {
-    if (!thread?.job || !thread.completed) return;
+    if (!thread?.job || !thread.completed || !thread.inRecentRequests) return;
     minimize();
     openCompletedJob(thread);
   };
