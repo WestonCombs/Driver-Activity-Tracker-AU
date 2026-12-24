@@ -39,6 +39,9 @@ const methods = new Map([
   ['rpc/finish_job_with_comment', ['POST']],
   ['rpc/comment_on_job', ['POST']],
   ['rpc/job_comments', ['POST']],
+  ['rpc/dispatch_message_alerts', ['POST']],
+  ['rpc/dispatch_request_alerts', ['POST']],
+  ['rpc/send_dispatch_message', ['POST']],
   ['rpc/read_job_messages', ['POST']],
   ['rpc/tracker_add_block', ['POST']],
   ['rpc/tracker_lift_block', ['POST']]

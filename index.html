@@ -5,6 +5,8 @@
 <title>AU Dispatch Hub</title>
 <script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="workspace.css">
+<body class="dispatch-app">
 <main>
   <header>
     <div class="profile-heading">
@@ -12,7 +14,7 @@
       <div class="brand">
         <h1><a href="?" id="brandHome">AU Dispatch Hub</a></h1>
         <div class="role-line">
-          <p id="screen" tabindex="-1">Staff sign-in</p>
+          <h2 id="screen" tabindex="-1">Staff sign-in</h2>
           <button type="button" id="patrolBuildingLink" aria-label="Choose patrol building" aria-controls="patrolProfilePicker" aria-expanded="false" hidden>Choose building</button>
         </div>
       </div>
@@ -57,6 +59,15 @@
     </div>
   </header>
   <p id="notice" role="status"></p>
+  <div id="announceDispatchRequests" class="dispatch-announcement" role="status"></div>
+  <div id="announceDispatchMessages" class="dispatch-announcement" role="status"></div>
+  <section id="dispatchAlert" class="dispatch-alert" hidden aria-label="Dispatch alert">
+    <div>
+      <p id="dispatchAlertRequests" hidden></p>
+      <p id="dispatchAlertMessages" hidden></p>
+    </div>
+    <button type="button" id="dismissDispatchAlert" class="secondary">Dismiss</button>
+  </section>
   <form class="access-card" id="login" data-title="Staff sign-in" hidden>
     <label for="loginEmail">Email</label>
     <input id="loginEmail" name="email" type="email" autocomplete="username" required>
@@ -154,11 +165,12 @@
     <div class="access-actions"><a class="access-secondary" href="?page=forgot-password">Request a new link</a><a class="access-secondary" href="?">Back to sign in</a></div>
   </section>
 
-  <section id="profileSettings" data-section="appearance" hidden>
+  <section id="profileSettings" aria-labelledby="screen" data-section="appearance" hidden>
     <nav id="profileSections" aria-label="Settings sections">
       <button type="button" class="secondary" data-section="appearance" aria-controls="profileAppearance" aria-pressed="true">Appearance</button>
       <button type="button" class="secondary" data-section="name" aria-controls="profileName" aria-pressed="false">Name</button>
       <button type="button" class="secondary" data-section="signin" aria-controls="profileSignIn" aria-pressed="false">Sign-in</button>
+      <button type="button" class="secondary" data-section="notifications" aria-controls="profileNotifications" aria-pressed="false">Notifications</button>
     </nav>
     <div class="profile-display-layout">
       <section class="sheet" id="profileAppearance" aria-labelledby="displaySettingsHeading">
@@ -207,6 +219,17 @@
         </form>
       </section>
     </div>
+    <section class="sheet" id="profileNotifications" aria-labelledby="notificationHeading">
+      <h2 id="notificationHeading">Notifications</h2>
+      <p class="muted">Alerts are off by default. Your choices apply to this account in this browser while Dispatch Hub is open.</p>
+      <fieldset id="notificationControls">
+        <legend>Alert types</legend>
+        <label><input type="checkbox" value="requests" aria-labelledby="requestAlertLabel" aria-describedby="requestAlertHelp"><span><strong id="requestAlertLabel">Job requests</strong><small id="requestAlertHelp">For eligible Driver and Foot Patrol / Firewatch queues.</small></span></label>
+        <label><input type="checkbox" value="messages" aria-labelledby="messageAlertLabel" aria-describedby="messageAlertHelp"><span><strong id="messageAlertLabel">Job conversations</strong><small id="messageAlertHelp">When someone sends a message on a job you requested or are assigned to.</small></span></label>
+      </fieldset>
+      <p id="notificationStatus" class="muted" role="status"></p>
+      <button type="button" id="notificationPermission" class="secondary">Allow browser alerts</button>
+    </section>
     <div id="profileSignIn">
       <section class="sheet" aria-labelledby="profilePasswordHeading">
         <div class="profile-section-heading">
@@ -259,7 +282,22 @@
     </div>
   </section>
 
-  <section id="workspace" hidden>
+  <section id="workspace" aria-labelledby="screen" hidden>
+    <nav id="operationsNavigation" aria-label="Operations pages" hidden>
+      <button type="button" class="secondary" data-page="glance">At a Glance</button>
+      <button type="button" class="secondary" data-page="details">Activity details</button>
+      <button type="button" class="secondary" data-page="roster">Shift roster</button>
+      <button type="button" class="secondary" data-page="accounts" data-admin>Accounts</button>
+      <button type="button" class="secondary" data-page="roles">Permissions</button>
+      <button type="button" class="secondary" data-page="options">Configuration</button>
+      <button type="button" class="secondary" data-page="audit" data-admin>Audit log</button>
+    </nav>
+    <nav id="dispatchNavigation" aria-label="Dispatch dashboard" hidden>
+      <button type="button" class="secondary" data-target="active" hidden>My jobs</button>
+      <button type="button" class="secondary" data-target="records">Request queue</button>
+      <button type="button" class="secondary" data-target="entry">Start activity</button>
+      <button type="button" class="secondary" id="dispatchDuty" data-target="duty">Report for duty</button>
+    </nav>
     <p id="previewStatus" class="muted" hidden>Preview only. Job controls are disabled.</p>
     <section id="directory" class="sheet" hidden></section>
     <section id="optionManager" aria-labelledby="screen" hidden>
@@ -613,4 +651,5 @@
   </form>
 </dialog>
 <script type="module" src="app.js"></script>
+</body>
 </html>

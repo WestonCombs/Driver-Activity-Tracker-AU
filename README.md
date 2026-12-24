@@ -209,3 +209,43 @@ where table_schema = 'public' and table_name = 'jobs'
 - If both columns exist but requests still fail, inspect the browser console for the `Recent requests query failed` entry and its Supabase error code. If the API schema cache is stale, run `notify pgrst, 'reload schema';` in the SQL Editor.
 
 Apply missing migrations in order; do not rerun already-applied migrations. After deploying, verify history for an account with completed work and an account without completed work, previous/next week navigation, and opening a completed job from the messenger.
+
+## Dispatch notifications
+
+Open **Settings → Notifications** to opt into **Job requests** and **Job conversations** separately. Preferences are off by default and are stored per account in the current browser. A visible app shows a generic in-app alert. A hidden but still running app can show a generic browser notification after the user grants browser permission. Alerts omit job details, sender identity, and message text. Opening a browser alert focuses the existing app window.
+
+Job requests follow the existing role, operator, and building-scoped queue rules. Firewatch and Foot Patrol share the Patrol role. Requests are deduplicated per account and browser across tabs, including requests eligible in more than one queue. Conversations alert for new, unread, public messages sent through the job's **Communicate** control to the officer who created the job or its assigned Driver or Foot Patrol / Firewatch responder. Membership follows the account, as in the existing job chat. Simply opening Communicate, writing a private message, or entering a completion note does not alert. The separate Messenger and older clients can still post to the conversation, but those sends do not carry the Communicate marker.
+
+For rollout, apply [dispatch-notifications.sql](supabase/dispatch-notifications.sql) after [glance-reports-and-job-chat.sql](supabase/glance-reports-and-job-chat.sql), then apply [dispatch-request-alerts.sql](supabase/dispatch-request-alerts.sql). The second migration requests a PostgREST schema-cache reload. Update the gateway and verify both alert RPCs and `send_dispatch_message` through it before serving the frontend. Before the server change, the Communicate form can still send through the existing endpoint. That fallback does not generate alerts. Browser delivery uses the Notifications API and a same-origin service worker on HTTPS or a browser-trusted localhost origin. Both alert types require Web Locks and writable local storage for cross-tab deduplication. Preferences and deduplication do not sync across browsers or devices.
+
+Request alerts are ordered by the time the responder was requested. The same job and request time count once across queues. Later support on that job can generate another alert. The app rechecks candidate events before delivery, and closes posted system alerts on opt-out and session reset.
+
+Closed-app background push would require a supported Web Push platform, a push-capable service worker, per-device opt-in subscriptions, an authenticated server sender, and server-held VAPID keys. That sender would need to recheck recipient membership and role eligibility before delivery and remove revoked or expired subscriptions. Some mobile platforms require an installed web app for push. This branch implements open-app alerts only. Events before the app opened or before opt-in are skipped, and the poll examines recent events within a ten-minute window. No alert history is sent to the browser notification system.
+
+### Verification status
+
+The notification tests use synthetic records, mocked browser notifications and a mocked gateway upstream. They verify the frontend lifecycle and the gateway route contract. No isolated PostgreSQL or PostgREST runtime was available to execute the migrations or verify database behavior.
+
+Before rollout, verify in an isolated stack with synthetic accounts and jobs:
+
+- Apply both notification migrations in order. Confirm the comment trigger and function grants behave as intended and PostgREST exposes all three RPCs after reloading its schema cache.
+- Exercise Driver and Patrol / Firewatch request eligibility, building selection and coverage, manager preview restrictions, and filtering of claimed, completed, revoked and deleted requests.
+- Check Communicate alerts against job membership, read receipts and exclusions for the sender, private messages and messages written outside Communicate.
+- Exercise authenticated calls to `dispatch_request_alerts`, `dispatch_message_alerts` and `send_dispatch_message` through the gateway and PostgREST. Verify actual browser and OS delivery separately on supported platforms.
+
+## Interface inventory
+
+| Area | Screens and navigation | Workflows and dialogs |
+| --- | --- | --- |
+| Access | Staff sign-in, account creation, password recovery, email verification and approval states | Requested roles, password visibility and validation, reset request, reset completion, invalid link |
+| Shared workspace | Role and building picker, account menu, Recent requests, Messages | Switch profiles, request profile access, select or search for a patrol building, browse request history, open available conversations and shared files |
+| Settings | Appearance, Name, Sign-in, Notifications | Theme and display controls, name edits, password and email changes, discard confirmation, per-type alert preferences and browser permission |
+| Officer | Service Requests and Recent requests | Work location and shift confirmation, create a request, submit a statement, report for duty, confirm a response, request Supervisor assistance, revoke a request, Communicate |
+| Driver | Driver Activity, current jobs, request queue, team jobs | Claim, drop and finish, add completion comments, start additional activity with confirmation, report for duty, submit a statement, request assistance where available, Communicate |
+| Foot Patrol / Firewatch | Building picker, patrol activity, current jobs, building-scoped queue | Assign a building, claim, drop and finish, start an activity, report for duty, submit a statement, request Driver assistance, Communicate |
+| Supervisor | At a Glance, Activity details, Shift Roster, Account Permissions, Dashboard Configuration | Review and claim Supervisor requests, request support, start and finish Supervisor activities and transport, review role requests, edit and order dashboard options, filter activity and export |
+| Admin | Manager screens plus Accounts and Audit Log | Review accounts and roles, block sessions or IPs, lift blocks, delete accounts and eligible unfinished jobs; account and delete confirmations |
+| Shared task dialogs | Communicate, Driver assistance, information, duty, additional activity, work location, profile access and account review | Generic action dialog also handles completion, revoke/delete confirmations and block lifting; text and action labels follow the current task |
+| Standalone demos | Officer shift demo and Manager Shift Roster demo | Simulated shift times, location confirmation, request creation, duty and roster changes |
+
+The interface uses a shared header, surfaces, control sizes, focus styling and dialog treatments. Operations pages have a persistent page selector with the same role gates as the existing manager tools. Use the existing table layouts on desktop for comparisons and the responsive cards at narrow widths.

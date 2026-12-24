@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
 import { supabaseUrl, supabasePublishableKey, trackerGatewayUrl } from './config.js';
 import { setupMessenger } from './messenger.js';
+import { setupNotifications } from './notifications.js';
 
 const views = { post: 'Officer', driver: 'Driver', patrol: 'Foot Patrol / Firewatch', supervisor: 'Supervisor', admin: 'Admin' };
 const screens = { post: 'Service Requests', driver: 'Driver Activity', patrol: 'Foot Patrol / Firewatch Activity', glance: 'At a Glance',
@@ -11,6 +12,23 @@ const activityColumns = ['ID', 'Type', 'Requested by', 'Location', 'Service / Ac
 const newestFirst = (a, b) => new Date(b.created_at) - new Date(a.created_at) || b.id - a.id;
 const get = id => document.getElementById(id);
 const entry = get('entry');
+const alerts = setupNotifications({get, currentUser: () => profile});
+const dispatchNavigation = get('dispatchNavigation');
+const operationsNavigation = get('operationsNavigation');
+dispatchNavigation.onclick = event => {
+  const button = event.target.closest('button[data-target]');
+  if (!button) return;
+  if (button.dataset.target === 'duty') {
+    void reportForDuty(false);
+    return;
+  }
+  const heading = get(button.dataset.target).querySelector('h3');
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus({preventScroll: true});
+    heading.scrollIntoView({block: 'start'});
+  }
+};
 const { title, location, building, notes } = Object.fromEntries(
   ['title','location','building','notes'].map(name => [name, entry.elements.namedItem(name)])
 );
@@ -259,6 +277,7 @@ function syncStaffEntryMode() {
   if (activityInProgress) title.setAttribute('aria-describedby', help.id);
   else title.removeAttribute('aria-describedby');
   const reporting = staff && title.value === dutyAction;
+  get('dispatchDuty').disabled = !canWork() || (viewRole === 'patrol' && !patrolBuildingLink.dataset.buildingNumber);
   notes.closest('label').hidden = reporting;
   notes.required = statement;
   get('notesStatus').textContent = statement ? 'Required' : 'Optional';
@@ -661,12 +680,14 @@ const patrolBuildings = locations => locations.filter(post => post.category === 
 async function saveSelectedProfile(role, postId = null) {
   if (busy) return 'Another change is being saved. Try again.';
   busy = true;
+  if (postId != null) notificationScope++;
   try {
     const {error} = await client.rpc('save_dispatch_profile', {p_role: role, p_post_id: postId});
     return error?.message;
   } catch {
     return 'Could not save your profile selection. Try again.';
   } finally {
+    if (postId != null) notificationScope++;
     busy = false;
   }
 }
@@ -833,6 +854,10 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   closeProfileSettings();
   patrolBuildingLink.hidden = role !== 'patrol';
   const keepEntry = role === viewRole && (nextScreen === 'recent' || screen === 'recent');
+  if (screen !== nextScreen || viewRole !== role) {
+    get('workspace').closest('main').scrollTop = 0;
+    window.scrollTo(0, 0);
+  }
   viewRole = role;
   screen = nextScreen;
   markAccountMenuScreen(screen);
@@ -843,8 +868,21 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   recentWeek = job ? weekStart(new Date(job.completedAt)) : undefined;
   const preview = elevated() && role !== 'operations';
   const operator = role === 'operations';
+  operationsNavigation.hidden = !operator || !elevated();
+  for (const button of operationsNavigation.querySelectorAll('button')) {
+    button.hidden = button.hasAttribute('data-admin') && activeProfile !== 'admin';
+    if (button.dataset.page === screen) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
   get('workspace').hidden = false;
   get('workspace').dataset.screen = screen;
+  dispatchNavigation.hidden = screen !== role || !['post', 'driver', 'patrol'].includes(role);
+  dispatchNavigation.querySelector('[data-target="active"]').hidden = true;
+  dispatchNavigation.querySelector('[data-target="records"]').textContent = role === 'post' ? 'My requests' : 'Request queue';
+  const entryShortcut = dispatchNavigation.querySelector('[data-target="entry"]');
+  entryShortcut.textContent = role === 'post' ? 'New request' : 'Start activity';
+  entryShortcut.disabled = true;
+  get('dispatchDuty').disabled = true;
   get('screen').textContent = screens[screen];
   get('home').hidden = screen === (operator ? 'glance' : role);
   get('recentMenu').hidden = false;
@@ -906,9 +944,10 @@ function officerWorkLocation() {
   return viewRole === 'post' ? choicesFor('location').find(post => post.label === location.value) : undefined;
 }
 
-async function reportForDuty() {
+async function reportForDuty(fromEntry = true) {
   const role = viewRole;
-  if (screen !== role || !canWork() || busy || reportDutyDialog.open || officerLocationDialog.open) return;
+  if (screen !== role || !canWork() || busy || checkingActivityStart || reportDutyDialog.open ||
+    officerLocationDialog.open || additionalActivityDialog.open) return;
   const person = profile;
   const post = officerWorkLocation();
   const buildingLocation = role === 'post' ? building.value : '';
@@ -930,13 +969,13 @@ async function reportForDuty() {
     reportDutyDialog.showModal();
   });
   if (choice !== 'confirm' || person !== profile || role !== viewRole || !canWork() ||
-    screen !== role || title.value !== dutyAction || get('submitJob').disabled ||
+    screen !== role || (fromEntry && (title.value !== dutyAction || get('submitJob').disabled)) ||
     (role === 'patrol' && patrolNumber !== patrolBuildingLink.dataset.buildingNumber) ||
     (role === 'post' && (officerWorkLocation() !== post || building.value !== buildingLocation))) return;
   const saved = await mutate('record_shift_presence', {
     p_role: role, p_kind: 'duty', p_post: post?.id ?? null, p_building: buildingLocation
   }, 'You are listed as on duty for this shift.');
-  if (saved && person === profile && screen === role && title.value === dutyAction) {
+  if (saved && fromEntry && person === profile && screen === role && title.value === dutyAction) {
     title.value = '';
     syncStaffEntryMode();
     syncLocation();
@@ -1401,9 +1440,11 @@ messageForm.onsubmit = async event => {
   sendJobMessage.textContent = 'Sending…';
   messageError.textContent = '';
   try {
-    const {error} = await client.rpc('comment_on_job', {
-      p_id: current.job.id, p_body: body, p_private: messageForm.elements.visibility.value === 'private'
-    });
+    const args = {p_id: current.job.id, p_body: body, p_private: messageForm.elements.visibility.value === 'private'};
+    let {error} = await client.rpc('send_dispatch_message', args);
+    if (error?.code === 'PGRST202' || error?.message === 'Unknown tracker endpoint.') {
+      ({error} = await client.rpc('comment_on_job', args));
+    }
     if (conversation !== current || !communicationDialog.open) return;
     if (error) return (messageError.textContent = error.message);
     if (input.value === draft) input.value = '';
@@ -2298,14 +2339,14 @@ async function refreshRecent(current) {
   }
 }
 
-function jobsForView(query, access) {
-  if (viewRole === 'post') return query.or('creator_session.eq.' + profile.session_id + ',and(creator_session.is.null,creator.eq.' + profile.id + ')');
-  if (viewRole === 'patrol') {
+function jobsForView(query, access, role = viewRole) {
+  if (role === 'post') return query.or('creator_session.eq.' + profile.session_id + ',and(creator_session.is.null,creator.eq.' + profile.id + ')');
+  if (role === 'patrol') {
     query.or('dispatch_role.eq.patrol,patrol_requested_at.not.is.null');
     if (access.patrol_post_id == null) query.eq('patrol_session', profile.session_id);
     else query.eq('patrol_queue_job', true);
   }
-  if (viewRole === 'driver') {
+  if (role === 'driver') {
     query.or('dispatch_role.eq.driver,assistance_requested_at.not.is.null');
   }
   return query;
@@ -2505,6 +2546,32 @@ async function chooseActivityDate(event) {
   changeActivity({...selection, date});
 }
 
+let notificationPoll;
+let notificationScope = 0;
+let notificationBuilding;
+
+async function refreshNotifications(person) {
+  const wantsRequests = alerts.enabled(person, 'requests');
+  const wantsMessages = alerts.enabled(person, 'messages');
+  if ((!wantsRequests && !wantsMessages) || notificationPoll === person) return;
+  notificationPoll = person;
+  const scope = notificationScope;
+  const valid = () => profile === person && scope === notificationScope;
+  const fetchEvents = rpc => async () => {
+    if (!valid()) return [];
+    const {data, error} = await client.rpc(rpc).abortSignal(AbortSignal.timeout(5000));
+    return error ? [] : data;
+  };
+  try {
+    await Promise.allSettled([
+      wantsRequests && alerts.deliver(person, 'requests', fetchEvents('dispatch_request_alerts'), valid),
+      wantsMessages && alerts.deliver(person, 'messages', fetchEvents('dispatch_message_alerts'), valid)
+    ]);
+  } finally {
+    if (notificationPoll === person) notificationPoll = undefined;
+  }
+}
+
 async function refresh() {
   if (!profile) return;
   if ((screen === 'glance' || screen === 'details') && !activitySelection.manual && !pendingActivityDate) {
@@ -2523,6 +2590,7 @@ async function refresh() {
       if (error) return accessError(error);
       if (data && currentProfile.roles.every(role => data.roles.includes(role))) {
         profile = data;
+        alerts.render();
         for (const role of profile.roles) pendingProfileRoles.delete(role);
         renderProfiles();
         return;
@@ -2532,6 +2600,11 @@ async function refresh() {
     if (profile === currentProfile) return showSession(data.session);
     return;
   }
+  if (notificationBuilding !== access.data.patrol_post_id) {
+    notificationBuilding = access.data.patrol_post_id;
+    notificationScope++;
+  }
+  void refreshNotifications(currentProfile);
   if (get('profiles').open && pendingProfileRoles.size) loadPendingProfileRoles().catch(() => {});
   if (!screen || !viewRole) return;
   if (screen === 'profile') return;
@@ -2580,6 +2653,7 @@ async function refresh() {
   if (catalogState === 'shared' && controls.error) say('Could not load preview settings.');
   if (managing) return;
   if (result.error) {
+    get('dispatchDuty').disabled = !canWork() || (viewRole === 'patrol' && !patrolBuildingLink.dataset.buildingNumber);
     showQueueNotice(previousRows || get('records').querySelector('.item, .empty-state') ? 'stale' : 'error');
     if (!canWork()) {
       get('submitJob').disabled = true;
@@ -2601,6 +2675,8 @@ async function refresh() {
   const isMobile = mobile(viewRole);
   const mine = isMobile ? jobs.filter(job => ownSlot(job) && !slotFinished(job)) : [];
   staffHasJobs = mine.length > 0;
+  dispatchNavigation.querySelector('[data-target="active"]').hidden = !staffHasJobs;
+  dispatchNavigation.querySelector('[data-target="entry"]').disabled = false;
   syncStaffEntryMode();
   entry.hidden = false;
   if (mine.length) active.append(node('h3', 'Your current jobs'), ...mine.map(job =>
@@ -2675,7 +2751,9 @@ async function showSession(session) {
   }
   const current = ++generation;
   loadedSessionId = sessionId(session);
+  const previousProfile = profile;
   profile = null;
+  alerts.reset(previousProfile);
   viewRole = null;
   screen = null;
   profileReturn = null;
@@ -2803,6 +2881,13 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     accountMenu.open = false;
     showView('operations', nextScreen, selection);
     get('screen').focus();
+  };
+  operationsNavigation.onclick = event => {
+    const button = event.target.closest('button[data-page]');
+    if (!button || button.hidden || button.hasAttribute('aria-current') || viewRole !== 'operations') return;
+    const page = button.dataset.page;
+    if (button.hasAttribute('data-admin') && activeProfile !== 'admin') return;
+    navigate(page, ['glance', 'details'].includes(page) ? activitySelection : undefined);
   };
   const navigateRecent = () => {
     if (!profile || !viewRole) return;
@@ -3474,7 +3559,8 @@ function setupProfileSettings() {
     get('workspace').hidden = true;
     get('home').hidden = false;
     showDisplaySettings(profile);
-    showSection('appearance');
+    alerts.render();
+    showSection(settings.dataset.section);
     for (const form of nameForms) {
       const input = form.elements[form.dataset.name];
       input.defaultValue = input.value = data[form.dataset.name] ?? '';
