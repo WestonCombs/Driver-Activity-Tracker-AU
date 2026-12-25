@@ -14,6 +14,7 @@ function browser(t, hidden = true) {
   const user = {id: 'synthetic', roles: ['driver', 'patrol']};
   const preferences = 'dispatch-notifications:synthetic';
   const store = new Map();
+  const sessionStore = new Map();
   const locks = new Map();
   const nodes = new Map();
   const shown = new Map();
@@ -40,10 +41,20 @@ function browser(t, hidden = true) {
       getItem: key => store.get(key) ?? null,
       setItem: (key, value) => store.set(key, value)
     },
+    sessionStorage: {
+      getItem: key => sessionStore.get(key) ?? null,
+      setItem: (key, value) => sessionStore.set(key, value),
+      removeItem: key => sessionStore.delete(key)
+    },
     navigator: {
-      locks: {request(name, callback) {
-        const result = (locks.get(name) ?? Promise.resolve()).then(callback);
-        locks.set(name, result.catch(() => {}));
+      locks: {request(name, options, callback) {
+        if (typeof options === 'function') callback = options;
+        const held = locks.get(name);
+        if (held && options?.ifAvailable) return Promise.resolve().then(() => callback(null));
+        const result = (held ?? Promise.resolve()).then(() => callback({name}));
+        const settled = result.catch(() => {});
+        locks.set(name, settled);
+        void settled.then(() => { if (locks.get(name) === settled) locks.delete(name); });
         return result;
       }},
       serviceWorker: {
@@ -66,7 +77,7 @@ function browser(t, hidden = true) {
   controls.querySelectorAll = () => [requests, messages];
   const setup = () => setupNotifications({get, currentUser: () => current});
   const alerts = setup();
-  const idle = async () => { await Promise.all(locks.values()); };
+  const idle = async () => { while (locks.size) await Promise.all(locks.values()); };
   async function toggle(input, checked) {
     input.checked = checked;
     controls.onchange({target: input});
@@ -297,4 +308,109 @@ test('opt-out and sign-out close alerts only for the affected account', async t 
   b.alerts.reset(b.user);
   await b.idle();
   assert.equal(b.shown.size, 0);
+});
+
+test('an opt-out queued during sign-out stays disabled on the next session', async t => {
+  const b = browser(t, false);
+  await b.toggle(b.requests, true);
+  const release = deferred();
+  const held = navigator.locks.request(b.preferences, () => release.promise);
+  b.requests.checked = false;
+  b.get('notificationControls').onchange({target: b.requests});
+  b.switchAccount(null);
+  b.alerts.reset(b.user);
+  release.resolve();
+  await held;
+  await b.idle();
+  b.switchAccount(b.user);
+  assert.equal(b.alerts.enabled(b.user, 'requests'), false);
+});
+
+test('an opt-in queued during sign-out does not enable alerts for the next session', async t => {
+  const b = browser(t, false);
+  const release = deferred();
+  const held = navigator.locks.request(b.preferences, () => release.promise);
+  b.requests.checked = true;
+  b.get('notificationControls').onchange({target: b.requests});
+  b.switchAccount(null);
+  b.alerts.reset(b.user);
+  release.resolve();
+  await held;
+  await b.idle();
+  b.switchAccount(b.user);
+  assert.equal(b.alerts.enabled(b.user, 'requests'), false);
+});
+
+test('opt-out is visible to a peer before the preference lock opens and survives a fresh instance', async t => {
+  const b = browser(t, false);
+  await b.toggle(b.requests, true);
+  const peer = b.setup();
+  const release = deferred();
+  const held = navigator.locks.request(b.preferences, () => release.promise);
+  try {
+    b.requests.checked = false;
+    b.get('notificationControls').onchange({target: b.requests});
+    assert.equal(peer.enabled(b.user, 'requests'), false);
+    assert.equal(b.setup().enabled(b.user, 'requests'), false);
+    peer.render();
+    assert.equal(b.requests.checked, false);
+    await peer.deliver(b.user, 'requests', async () => assert.fail('revoked consent fetched events'), () => true);
+  } finally {
+    release.resolve();
+    await held;
+    await b.idle();
+  }
+});
+
+test('a later opt-in invalidated by sign-out leaves the opt-out durable', async t => {
+  const b = browser(t, false);
+  await b.toggle(b.requests, true);
+  const release = deferred();
+  const held = navigator.locks.request(b.preferences, () => release.promise);
+  for (const checked of [false, true]) {
+    b.requests.checked = checked;
+    b.get('notificationControls').onchange({target: b.requests});
+  }
+  b.switchAccount(null);
+  b.alerts.reset(b.user);
+  release.resolve();
+  await held;
+  await b.idle();
+  b.switchAccount(b.user);
+  assert.equal(b.setup().enabled(b.user, 'requests'), false);
+  await b.toggle(b.requests, true);
+  assert.equal(b.alerts.enabled(b.user, 'requests'), true);
+});
+
+test('a failed revocation marker write falls back to the saved preference without affecting other alert types', async t => {
+  const b = browser(t, false);
+  await b.toggle(b.requests, true);
+  await b.toggle(b.messages, true);
+  const write = localStorage.setItem;
+  localStorage.setItem = (key, value) => {
+    if (key === b.preferences + ':revoked:requests') throw new Error('synthetic quota error');
+    write(key, value);
+  };
+  await b.toggle(b.requests, false);
+  const reloaded = b.setup();
+  assert.equal(reloaded.enabled(b.user, 'requests'), false);
+  assert.equal(reloaded.enabled(b.user, 'messages'), true);
+});
+
+test('a peer opt-out invalidates an opt-in queued against older consent', async t => {
+  const b = browser(t, false);
+  await b.toggle(b.requests, true);
+  const peer = b.setup();
+  const peerChange = b.get('notificationControls').onchange;
+  const release = deferred();
+  const held = navigator.locks.request(b.preferences, () => release.promise);
+  b.requests.checked = true;
+  peerChange({target: b.requests});
+  b.setup();
+  b.requests.checked = false;
+  b.get('notificationControls').onchange({target: b.requests});
+  release.resolve();
+  await held;
+  await b.idle();
+  assert.equal(peer.enabled(b.user, 'requests'), false);
 });
