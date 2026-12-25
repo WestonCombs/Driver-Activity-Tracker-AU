@@ -89,6 +89,40 @@ function browser(t, hidden = true) {
 
 const event = id => ({event_id: id, occurred_at: new Date().toISOString()});
 
+test('a hidden tab without browser permission leaves the event for a visible tab', async t => {
+  const b = browser(t);
+  Notification.permission = 'denied';
+  await b.toggle(b.requests, true);
+  const peer = b.setup();
+  const request = event('visible-peer');
+  const fetchEvents = async () => [request];
+
+  await b.alerts.deliver(b.user, 'requests', fetchEvents, () => true);
+  assert.equal(b.get('dispatchAlert').hidden, true);
+  assert.equal(b.store.has(b.preferences + ':seen'), false);
+
+  document.hidden = false;
+  await peer.deliver(b.user, 'requests', fetchEvents, () => true);
+  assert.equal(b.get('dispatchAlertRequests').hidden, false);
+});
+
+test('a rejected system notification leaves the event available for in-app delivery', async t => {
+  const b = browser(t);
+  b.registration.showNotification = async () => { throw new Error('synthetic delivery failure'); };
+  b.ready.resolve(b.registration);
+  await b.toggle(b.requests, true);
+  const request = event('failed-system-alert');
+  const fetchEvents = async () => [request];
+
+  await b.alerts.deliver(b.user, 'requests', fetchEvents, () => true);
+  assert.equal(b.get('dispatchAlert').hidden, true);
+  assert.deepEqual(JSON.parse(b.store.get(b.preferences + ':seen')), {});
+
+  document.hidden = false;
+  await b.alerts.deliver(b.user, 'requests', fetchEvents, () => true);
+  assert.equal(b.get('dispatchAlertRequests').hidden, false);
+});
+
 test('a candidate that loses eligibility while the worker starts never posts', async t => {
   const b = browser(t);
   await b.toggle(b.requests, true);
@@ -274,13 +308,35 @@ test('gateway serves all three rollout RPCs through the existing authenticated P
   const gateway = vm.runInNewContext(source.replace('export default', 'gateway ='), context);
   const env = {APP_ORIGIN: 'https://synthetic.invalid', SUPABASE_URL: 'https://upstream.invalid', GATEWAY_SECRET: 'fixture'};
   for (const rpc of ['dispatch_request_alerts', 'dispatch_message_alerts', 'send_dispatch_message']) {
-    const request = {url: env.APP_ORIGIN + '/rest/v1/rpc/' + rpc, method: 'POST', cf: {},
-      headers: new Headers({Origin: env.APP_ORIGIN, Authorization: 'Bearer synthetic', 'CF-Connecting-IP': '192.0.2.1'})};
+    const body = JSON.stringify(rpc === 'send_dispatch_message'
+      ? {p_id: 42, p_body: 'Synthetic message', p_private: false}
+      : {});
+    const request = {url: env.APP_ORIGIN + '/rest/v1/rpc/' + rpc, method: 'POST', cf: {}, body,
+      headers: new Headers({Origin: env.APP_ORIGIN, Authorization: 'Bearer synthetic',
+        apikey: 'synthetic-key', 'Content-Type': 'application/json', 'CF-Connecting-IP': '192.0.2.1'})};
+    const callsBefore = calls.length;
+    const preflight = await gateway.fetch({...request, method: 'OPTIONS', cf: undefined}, env);
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), env.APP_ORIGIN);
+    assert.equal(preflight.headers.get('Access-Control-Allow-Methods'), 'POST');
     assert.equal((await gateway.fetch({...request, method: 'GET'}, env)).status, 405);
-    assert.equal((await gateway.fetch(request, env)).status, 200);
+    assert.equal((await gateway.fetch({...request, cf: undefined}, env)).status, 503);
+    assert.equal(calls.length, callsBefore);
+
+    const response = await gateway.fetch(request, env);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), env.APP_ORIGIN);
+    assert.deepEqual(await response.json(), []);
     const call = calls.at(-1);
+    assert.equal(call.url.origin, env.SUPABASE_URL);
     assert.equal(call.url.pathname, '/rest/v1/rpc/' + rpc);
+    assert.equal(call.options.method, 'POST');
+    assert.equal(call.options.body, body);
     assert.equal(call.options.headers.get('authorization'), 'Bearer synthetic');
+    assert.equal(call.options.headers.get('apikey'), 'synthetic-key');
+    assert.equal(call.options.headers.get('content-type'), 'application/json');
+    assert.equal(call.options.headers.get('x-tracker-gateway'), env.GATEWAY_SECRET);
+    assert.equal(call.options.headers.get('x-tracker-ip'), '192.0.2.1');
   }
   assert.equal(calls.length, 3);
 });

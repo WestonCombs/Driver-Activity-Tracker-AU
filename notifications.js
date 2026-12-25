@@ -373,7 +373,7 @@ export function setupNotifications({get, currentUser}) {
           clearTimeout(timeout);
         }
       } catch {
-        // Fall back to delivery in the app.
+        // A visible tab can still deliver in the app.
       }
     }
     await navigator.locks.request(deliveryLock, async () => {
@@ -386,15 +386,23 @@ export function setupNotifications({get, currentUser}) {
       const seen = Object.fromEntries(Object.entries(read(storageKey)).filter(([, time]) => time >= recent));
       const fresh = unseen(confirmed, seen);
       if (!fresh.length) return;
+      const systemAlert = document.hidden && registration && Notification.permission === 'granted';
+      // Leave the event unseen for any tab that can display it.
+      if (document.hidden && !systemAlert) return;
       for (const event of fresh) seen[type + ':' + event.event_id] = Date.parse(event.occurred_at);
       try { localStorage.setItem(storageKey, JSON.stringify(seen)); }
       catch { return; }
-      if (registration && document.hidden && Notification.permission === 'granted') {
+      if (systemAlert) {
         try {
           await registration.showNotification('AU Dispatch Hub', {body: types[type], tag: tag(user, type)});
           return;
         } catch {
-          if (!eligible()) return;
+          if (document.hidden || !eligible()) {
+            for (const event of fresh) delete seen[type + ':' + event.event_id];
+            try { localStorage.setItem(storageKey, JSON.stringify(seen)); }
+            catch { /* Keep the existing record if storage becomes unavailable. */ }
+            return;
+          }
         }
       }
       messages[type].textContent = types[type];
