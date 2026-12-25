@@ -11,9 +11,10 @@
   h1, h2, h3, p { margin: 0; }
   h2 { font-size: 1.2rem; }
   h3 { font: 700 1.35rem/1.18 Georgia, Cambria, serif; margin-top: 18px; }
-  main { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; align-items: start; }
+  main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
   section, dialog { background: #211d2a; border: 1px solid #594e65; }
-  label { display: grid; gap: 4px; margin-top: 12px; }
+  label { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 4px; margin-top: 12px; }
+  label :is(input, select) { width: 100%; min-width: 0; }
   input, select, button { font: inherit; color: inherit; border: 1px solid #8b7d97; border-radius: 6px; padding: 8px; background: #191622; }
   button { cursor: pointer; }
   .primary { background: #105139; }
@@ -28,7 +29,7 @@
   dialog { width: min(410px, calc(100% - 70px)); color: inherit; }
   dialog::backdrop { background: #0009; }
   #feedback, #shift-label, #details { margin-top: 8px; }
-  @media (max-width: 700px) { main { grid-template-columns: 1fr; } }
+  @media (max-width: 700px) { main { grid-template-columns: minmax(0, 1fr); } }
 </style>
 <link rel="stylesheet" href="workspace.css">
 <body class="dispatch-demo">

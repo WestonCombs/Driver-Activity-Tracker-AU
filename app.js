@@ -739,7 +739,8 @@ async function openPatrolProfilePicker(trigger) {
   get('patrolBuildingSearchLabel').hidden = true;
   get('patrolBuildingSearchEmpty').hidden = true;
   patrolProfileStatus.textContent = 'Loading buildings…';
-  if (matchMedia('(max-width: 600px)').matches) get('closePatrolProfilePicker').focus();
+  const close = get('closePatrolProfilePicker');
+  close.focus();
   try {
     const available = await loadJobOptions();
     if (patrolPickerVisit !== visit) return;
@@ -759,7 +760,10 @@ async function openPatrolProfilePicker(trigger) {
       patrolProfileBuildings.append(button);
     }
     get('patrolBuildingSearchLabel').hidden = posts.length < 5;
-    if (document.activeElement === trigger) patrolProfileBuildings.querySelector('button')?.focus();
+    if (!matchMedia('(max-width: 600px)').matches && document.activeElement === close) {
+      const current = patrolProfileBuildings.querySelector('[aria-current="true"]');
+      (current || patrolProfileBuildings.querySelector('button'))?.focus();
+    }
   } catch {
     if (patrolPickerVisit === visit) patrolProfileStatus.textContent = 'Could not load patrol buildings. Close the picker and try again.';
   }
@@ -794,6 +798,98 @@ function queueHeading() {
   const heading = node('h3', viewRole === 'post' ? 'Your requests' : 'Request queue');
   heading.tabIndex = -1;
   return heading;
+}
+
+const queueCardSnapshots = new WeakMap();
+
+function reconcileQueue(panel, jobs, render, context, headingText, emptyKey) {
+  const existing = new Map([...panel.children].filter(card => card.dataset.jobId)
+    .map(card => [card.dataset.jobId, card]));
+  const heading = headingText ? panel.querySelector(':scope > h3') || node('h3', headingText) : null;
+  if (heading) heading.tabIndex = -1;
+  const desired = heading ? [heading] : [];
+  for (const job of jobs) {
+    const snapshot = JSON.stringify([context, job], omitUnreadCounts);
+    const card = existing.get(String(job.id));
+    if (card && queueCardSnapshots.get(card) === snapshot) desired.push(card);
+    else {
+      const next = render(job);
+      next.dataset.jobId = job.id;
+      next.tabIndex = -1;
+      queueCardSnapshots.set(next, snapshot);
+      desired.push(next);
+    }
+  }
+  if (emptyKey) {
+    const existingEmpty = panel.querySelector(':scope > .empty-state');
+    const empty = existingEmpty?.dataset.emptyKey === emptyKey ? existingEmpty
+      : emptyKey === 'supervisor' ? node('p', 'No open supervisor requests.', 'muted empty-state')
+        : queueEmpty(emptyKey === 'building');
+    empty.dataset.emptyKey = emptyKey;
+    desired.push(empty);
+  }
+  const keep = new Set(desired);
+  for (const child of [...panel.children]) if (!keep.has(child)) child.remove();
+  let cursor = panel.firstElementChild;
+  for (const child of desired) {
+    if (child === cursor) cursor = cursor.nextElementSibling;
+    else if (child.parentElement === panel && panel.moveBefore) panel.moveBefore(child, cursor);
+    else panel.insertBefore(child, cursor);
+  }
+}
+
+function restoreQueueFocus(panels, focused) {
+  const card = focused?.closest('[data-job-id]');
+  const action = focused?.dataset.queueAction;
+  const helpWasOpen = Boolean(card?.querySelector('.officer-request-help[open]'));
+  const sameJob = card && panels.flatMap(panel => [...panel.children])
+    .find(candidate => candidate.dataset.jobId === card.dataset.jobId);
+  if (helpWasOpen && sameJob?.querySelector('.officer-request-help')) {
+    sameJob.querySelector('.officer-request-help').open = true;
+  }
+  const sameAction = action && sameJob && [...sameJob.querySelectorAll('[data-queue-action]:not(:disabled)')]
+    .find(button => button.dataset.queueAction === action);
+  const fallback = panels.map(panel => panel.querySelector(':scope > h3')).find(Boolean)
+    || get('workspace').querySelector('#supervisorRequests:not([hidden]) > h3') || get('screen');
+  const target = focused.isConnected && !focused.matches(':disabled') && !focused.closest('[hidden]')
+    ? focused : sameAction || sameJob || fallback;
+  if (target === fallback) target.tabIndex = -1;
+  target.focus({preventScroll: true});
+}
+
+function preserveQueueFocus(panels, update) {
+  const focused = document.activeElement;
+  const wasInQueue = panels.some(panel => panel.contains(focused));
+  update();
+  if (wasInQueue && focused !== document.activeElement) restoreQueueFocus(panels, focused);
+}
+
+function queueDialogReturn(opener) {
+  const panels = [get('records'), get('active'), get('otherJobs'),
+    get('supervisorRequests').querySelector('.supervisor-request-cards')].filter(Boolean);
+  if (!panels.some(panel => panel.contains(opener))) return () => {};
+  return returnLostFocus(() => restoreQueueFocus(panels, opener));
+}
+
+function returnLostFocus(restore) {
+  const person = profile;
+  const currentScreen = screen;
+  return () => requestAnimationFrame(() => {
+    if (profile === person && screen === currentScreen && (document.activeElement === document.body ||
+      document.activeElement?.closest('dialog:not([open])'))) restore();
+  });
+}
+
+function focusActionTarget(...targets) {
+  const target = targets.find(element => element?.isConnected && !element.matches(':disabled') &&
+    !element.closest('[inert]') && element.getClientRects().length);
+  if (!target) return;
+  if (target.tabIndex < 0) target.tabIndex = -1;
+  target.focus();
+}
+
+function actionDialogReturn(opener, getTargets) {
+  return returnLostFocus(() => focusActionTarget(opener, ...getTargets()));
 }
 
 function showQueueNotice(state) {
@@ -1246,12 +1342,16 @@ const dialog = get('actionDialog');
 const dialogForm = get('dialogForm');
 const commentBody = get('commentBody');
 const commentVisibilityLabel = get('commentVisibilityLabel');
+let actionDialogPending = false;
+dialog.addEventListener('close', () => { actionDialogPending = false; });
 get('dialogCancel').onclick = () => dialog.close('cancel');
 commentBody.addEventListener('input', () => {
   commentVisibilityLabel.hidden = !commentBody.value.trim();
 });
 
 function setupDialog(title, action, context = '') {
+  // A native close event is queued after the dialog is no longer open.
+  if (actionDialogPending || dialog.open) return false;
   dialogForm.reset();
   dialog.oncancel = null;
   get('dialogTitle').textContent = title;
@@ -1271,12 +1371,17 @@ function setupDialog(title, action, context = '') {
   get('dialogError').textContent = '';
   dialog.returnValue = '';
   dialog.showModal();
+  actionDialogPending = true;
+  return true;
 }
 
-function confirmAction(title, action, context = '') {
-  setupDialog(title, action, context);
+function confirmAction(title, action, context = '', returnFocus = queueDialogReturn(document.activeElement)) {
+  if (!setupDialog(title, action, context)) return Promise.resolve(false);
   return new Promise(resolve => {
-    dialog.onclose = () => resolve(dialog.returnValue === 'accept');
+    dialog.onclose = () => {
+      returnFocus();
+      resolve(dialog.returnValue === 'accept');
+    };
     dialogForm.onsubmit = event => {
       event.preventDefault();
       dialog.close('accept');
@@ -1287,10 +1392,14 @@ function confirmAction(title, action, context = '') {
 function finishJobDialog(job) {
   const role = supervisorRequest(job) && supervisorHome() ? 'supervisor' : viewRole;
   const supervisorJob = job.dispatch_role === 'supervisor' && job.kind === 'activity';
-  setupDialog('Finish job', 'Finish job', job.title);
+  const returnFocus = queueDialogReturn(document.activeElement);
+  if (!setupDialog('Finish job', 'Finish job', job.title)) return;
   const token = Symbol();
   dialog.token = token;
-  dialog.onclose = () => { dialog.token = null; };
+  dialog.onclose = () => {
+    dialog.token = null;
+    returnFocus();
+  };
   get('commentFields').hidden = false;
   const submit = get('dialogSubmit');
   const cancel = get('dialogCancel');
@@ -1413,6 +1522,7 @@ async function refreshConversation(current = conversation) {
 get('closeCommunication').onclick = () => communicationDialog.close();
 communicationDialog.onclose = () => {
   if (communicationDialog.open) return;
+  conversation?.returnFocus();
   conversation = null;
   messageForm.reset();
   messageList.replaceChildren();
@@ -1466,12 +1576,13 @@ function communicateButton(job) {
   const button = node('button', 'Communicate', 'secondary communicate-button');
   button.type = 'button';
   button.dataset.communicationJob = job.id;
+  button.dataset.queueAction = 'communicate';
   const unread = node('span', '', 'unread-messages');
   unread.setAttribute('aria-hidden', 'true');
   button.append(unread);
   setUnreadBadge(button, Number(job.unread_job_messages || 0));
   button.onclick = () => {
-    conversation = {job, canMessage: canUseJobChat(job)};
+    conversation = {job, canMessage: canUseJobChat(job), returnFocus: queueDialogReturn(button)};
     get('communicationTitle').textContent = job.title;
     messageForm.hidden = !conversation.canMessage;
     messageForm.reset();
@@ -1605,6 +1716,7 @@ function dispatchDetails(card, job) {
 function officerRequestActions(job) {
   const menu = node('details', '', 'officer-request-help');
   const trigger = node('summary');
+  trigger.dataset.queueAction = 'officer-help';
   trigger.setAttribute('aria-label', 'Help with ' + job.title);
   const icon = node('span', '?', 'officer-help-icon');
   icon.setAttribute('aria-hidden', 'true');
@@ -1613,6 +1725,8 @@ function officerRequestActions(job) {
   const revoke = node('button', 'Revoke Request', 'officer-revoke');
   const supervisor = node('button', supervisorRequest(job) ? 'Supervisor Requested' : 'Request Supervisor');
   revoke.type = supervisor.type = 'button';
+  revoke.dataset.queueAction = 'revoke';
+  supervisor.dataset.queueAction = 'supervisor-support';
   supervisor.disabled = supervisorRequest(job);
   const person = profile;
   const valid = () => profile === person && viewRole === 'post' && screen === 'post' && !elevated() && canWork();
@@ -1623,6 +1737,7 @@ function officerRequestActions(job) {
       (claimedSlots.length > 1 ? ' – ' + slot.label : '');
     const confirm = node('button', label, 'officer-confirm-response');
     confirm.type = 'button';
+    confirm.dataset.queueAction = 'confirm-' + slot.role;
     confirm.disabled = Boolean(slot.confirmedAt);
     confirm.onclick = async () => {
       menu.open = false;
@@ -1731,6 +1846,7 @@ function driverItem(job, action, handler, disabled, current = false) {
   if (action) {
     const button = node('button', action, 'driver-item-action');
     button.type = 'button';
+    button.dataset.queueAction = current ? 'finish' : 'claim';
     button.disabled = disabled;
     button.onclick = handler;
     actions.append(button);
@@ -1738,6 +1854,7 @@ function driverItem(job, action, handler, disabled, current = false) {
   if (current && job.kind === 'request') {
     const drop = node('button', 'Drop Job', 'secondary driver-item-action');
     drop.type = 'button';
+    drop.dataset.queueAction = 'drop';
     drop.disabled = disabled;
     drop.onclick = () => mutate('update_dispatch_slot',
       {p_id: job.id, p_role: supervisorSlot ? 'supervisor' : viewRole, p_operation: 'drop'}, 'Job returned to the queue.');
@@ -1821,9 +1938,15 @@ function eventDetails(job) {
       const summary = [job.title, where(job), 'Created ' + format(job.created_at),
         'Created by ' + (job.requester_profile?.nickname || job.requester_profile?.full || job.requester),
         job.status].filter(Boolean).join(' · ');
-      if (await confirmAction('Are you sure you want to delete this job?', 'Yes, delete', summary) &&
+      const returnFocus = actionDialogReturn(remove, () => [
+        get('event-details-' + job.id)?.querySelector('.delete-job'),
+        get('records').querySelector(':scope > h3')
+      ]);
+      if (await confirmAction('Are you sure you want to delete this job?', 'Yes, delete', summary, returnFocus) &&
         profile === person && screen === 'glance' && elevated()) {
-        await save(() => client.rpc('delete_unfinished_job', {p_id: job.id}), 'Job deleted.');
+        try {
+          await save(() => client.rpc('delete_unfinished_job', {p_id: job.id}), 'Job deleted.');
+        } finally { returnFocus(); }
       }
     };
     actions.append(remove);
@@ -2155,18 +2278,27 @@ async function refreshAudit(current) {
   const active = auditTable('Active blocks', ['Target', 'Type', 'Reason', 'Created', 'Expires', 'Action'],
     blocks.data.map(block => {
       const lift = node('button', 'Lift block', 'secondary');
+      lift.id = 'lift-block-' + block.id;
       lift.onclick = async () => {
-        if (screen === 'audit' && profile?.role === 'admin' && await confirmAction('Lift this block?', 'Lift block')) {
-          save(() => client.rpc('tracker_lift_block', {p_id: block.id}));
+        const person = profile;
+        if (screen !== 'audit' || person?.role !== 'admin') return;
+        const returnFocus = actionDialogReturn(lift, () => [get(lift.id), get('activeBlocks').querySelector('h2')]);
+        if (await confirmAction('Lift this block?', 'Lift block', '', returnFocus) &&
+          profile === person && screen === 'audit') {
+          try {
+            await save(() => client.rpc('tracker_lift_block', {p_id: block.id}));
+          } finally { returnFocus(); }
         }
       };
       return [block.ip || block.session_id, block.ip ? 'IP' : 'Session', block.reason,
         format(block.created_at), block.expires_at ? format(block.expires_at) : 'Never', lift];
     }), 'audit-blocks');
-  get('activeBlocks').replaceChildren(active);
+  const activeBlocks = get('activeBlocks');
+  const focusedBlockAction = activeBlocks.contains(document.activeElement) ? document.activeElement : null;
+  const activeHeading = active.querySelector('h2');
+  activeHeading.tabIndex = -1;
+  activeBlocks.replaceChildren(active);
   if (blocks.data.length) {
-    const activeHeading = active.querySelector('h2');
-    activeHeading.tabIndex = -1;
     for (const [from, to] of [[heading, activeHeading], [activeHeading, heading]]) {
       const controls = node('div', '', 'audit-heading');
       const jump = node('button', 'Go to ' + to.textContent.toLowerCase(), 'inline-link audit-jump');
@@ -2179,6 +2311,9 @@ async function refreshAudit(current) {
       controls.append(from, jump);
     }
   }
+  if (focusedBlockAction?.id.startsWith('lift-block-')) {
+    focusActionTarget(get(focusedBlockAction.id), activeHeading);
+  } else if (focusedBlockAction?.matches('h2')) focusActionTarget(activeHeading);
   if (focusedDirection) heading.focus();
 }
 
@@ -2429,7 +2564,15 @@ async function refreshActivity(current) {
     activitySummary(counts), node('h3', 'Closed jobs'), sheet(jobs, today, hasNext)
   ];
   const recordsPanel = get('records');
+  const focused = document.activeElement;
+  const openHeading = !detailed && recordsPanel.firstElementChild;
+  const focusedDeleteRow = !detailed && recordsPanel.contains(focused) && focused.matches('.delete-job')
+    ? focused.closest('.compact-event-details') : null;
   recordsPanel.replaceChildren(...content);
+  if (focusedDeleteRow || focused === openHeading) {
+    focusActionTarget(focusedDeleteRow && get(focusedDeleteRow.id)?.querySelector('.delete-job'),
+      recordsPanel.firstElementChild);
+  }
   if (focusedRecord) recordsPanel.querySelector(`[data-activity-record-id="${focusedRecord}"] summary`)?.focus({preventScroll: true});
 }
 
@@ -2448,18 +2591,19 @@ function renderSupervisorRequests(result) {
   const key = JSON.stringify([dateKey(new Date()), jobs], omitUnreadCounts);
   if (queue.dataset.jobs === key && queue.querySelector('.supervisor-request-cards')) return;
   queue.dataset.jobs = key;
-  const cards = node('div', '', 'supervisor-request-cards');
-  queue.querySelector('.supervisor-request-cards')?.remove();
-  queue.append(cards);
-  for (const job of jobs) {
-    if (!job.supervisor_session) {
-      cards.append(driverItem(job, 'Claim request', () => mutate('update_dispatch_slot',
-        {p_id: job.id, p_role: 'supervisor', p_operation: 'claim'}, 'Request claimed.'), false));
-    } else if (ownSupervisor(job) && !job.supervisor_finished_at) {
-      cards.append(driverItem(job, 'Finish job', () => finishJobDialog(job), false, true));
-    } else cards.append(driverItem(job));
-  }
-  if (!jobs.length) cards.append(node('p', 'No open supervisor requests.', 'muted'));
+  const cards = queue.querySelector('.supervisor-request-cards') || node('div', '', 'supervisor-request-cards');
+  if (!cards.parentElement) queue.append(cards);
+  preserveQueueFocus([cards], () => reconcileQueue(cards, jobs, job => {
+    if (!job.supervisor_session) return driverItem(job, 'Claim request', event => {
+      if (!event.currentTarget?.isConnected || !supervisorHome() || !supervisorRequest(job)) return;
+      return save(() => client.rpc('update_dispatch_slot',
+        {p_id: job.id, p_role: 'supervisor', p_operation: 'claim'}), 'Request claimed.');
+    }, false);
+    if (ownSupervisor(job) && !job.supervisor_finished_at) {
+      return driverItem(job, 'Finish job', () => finishJobDialog(job), false, true);
+    }
+    return driverItem(job);
+  }, ['supervisor', profile.session_id], null, jobs.length ? null : 'supervisor'));
   updateJobTimers();
 }
 
@@ -2659,6 +2803,7 @@ async function refresh() {
       get('submitJob').disabled = true;
       for (const button of get('active').querySelectorAll('button')) button.disabled = true;
       for (const button of get('records').querySelectorAll('.item button')) button.disabled = true;
+      for (const card of document.querySelectorAll('#active > .item, #records > .item')) queueCardSnapshots.delete(card);
       previousRows = '';
     }
     return;
@@ -2671,7 +2816,6 @@ async function refresh() {
   previousRows = key;
   const records = get('records');
   const active = get('active');
-  active.replaceChildren();
   const isMobile = mobile(viewRole);
   const mine = isMobile ? jobs.filter(job => ownSlot(job) && !slotFinished(job)) : [];
   staffHasJobs = mine.length > 0;
@@ -2679,27 +2823,21 @@ async function refresh() {
   dispatchNavigation.querySelector('[data-target="entry"]').disabled = false;
   syncStaffEntryMode();
   entry.hidden = false;
-  if (mine.length) active.append(node('h3', 'Your current jobs'), ...mine.map(job =>
-    driverItem(job, 'Finish job', () => finishJobDialog(job), !canWork(), true)));
-  const restoreQueueFocus = records.firstElementChild === document.activeElement;
-  const heading = queueHeading();
-  records.replaceChildren(heading);
-  if (restoreQueueFocus) heading.focus({preventScroll: true});
   const visible = isMobile ? jobs.filter(job => !slotOwner(job)) : jobs;
   const otherJobs = get('otherJobs');
   const peers = isMobile ? jobs.filter(job => slotOwner(job) && !mine.includes(job)) : [];
-  otherJobs.hidden = !peers.length;
-  otherJobs.replaceChildren();
-  if (peers.length) otherJobs.append(node('h3', 'Current jobs'), ...peers.map(job => driverItem(job)));
-  for (const job of visible) {
-    if (isMobile) {
-      records.append(driverItem(job, 'Claim request', () => mutate('update_dispatch_slot',
-        {p_id: job.id, p_role: viewRole, p_operation: 'claim'}, 'Request claimed.'), !canWork()));
-    } else {
-      records.append(item(job));
-    }
-  }
-  if (!visible.length) records.append(queueEmpty(viewRole === 'patrol' && access.data.patrol_post_id == null));
+  const context = [viewRole, canWork(), access.data.patrol_post_id];
+  preserveQueueFocus([records, active, otherJobs], () => {
+    reconcileQueue(active, mine, job => driverItem(job, 'Finish job', () => finishJobDialog(job), !canWork(), true),
+      context, mine.length ? 'Your current jobs' : null);
+    reconcileQueue(records, visible, job => isMobile
+      ? driverItem(job, 'Claim request', () => mutate('update_dispatch_slot',
+        {p_id: job.id, p_role: viewRole, p_operation: 'claim'}, 'Request claimed.'), !canWork())
+      : item(job), context, viewRole === 'post' ? 'Your requests' : 'Request queue',
+      visible.length ? null : viewRole === 'patrol' && access.data.patrol_post_id == null ? 'building' : 'empty');
+    otherJobs.hidden = !peers.length;
+    reconcileQueue(otherJobs, peers, job => driverItem(job), context, peers.length ? 'Current jobs' : null);
+  });
   updateJobTimers();
 }
 
@@ -3023,13 +3161,20 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
   get('removeOption').onclick = async () => {
     if (!elevated() || screen !== 'options' || catalogState !== 'shared' || busy) return;
     const existing = editingOption;
-    if (!existing || !await confirmAction('Remove "' + existing.label + '"?', 'Remove option')) return;
-    const saved = await save(() => client.from('job_options').delete().eq('id', existing.id).select('id').single());
-    if (screen !== 'options' || editingOption !== existing) return;
-    if (saved) {
-      editOption();
-      get('optionSuccess').textContent = existing.label + ' removed.';
-    } else get('optionError').textContent = get('notice').textContent;
+    const person = profile;
+    const dashboard = optionDashboard;
+    const returnFocus = actionDialogReturn(get('removeOption'), () => [fields.label, get('addOption')]);
+    if (!existing || !await confirmAction('Remove "' + existing.label + '"?', 'Remove option', '', returnFocus) ||
+      profile !== person || screen !== 'options' || optionDashboard !== dashboard ||
+      editingOption !== existing || !elevated() || catalogState !== 'shared') return;
+    try {
+      const saved = await save(() => client.from('job_options').delete().eq('id', existing.id).select('id').single());
+      if (screen !== 'options' || editingOption !== existing) return;
+      if (saved) {
+        editOption();
+        get('optionSuccess').textContent = existing.label + ' removed.';
+      } else get('optionError').textContent = get('notice').textContent;
+    } finally { returnFocus(); }
   };
   title.onchange = () => {
     syncStaffEntryMode();

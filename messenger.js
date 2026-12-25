@@ -6,6 +6,9 @@ export function setupMessenger(rpc, openCompletedJob) {
   const jobs = get('Jobs');
   const launch = get('Launch');
   const viewport = window.visualViewport;
+  const compact = matchMedia('(max-width: 780px)');
+  const background = [document.querySelector('main'), document.getElementById('quickActions')].filter(Boolean);
+  const originalInert = new Map();
   let profile, thread, file, searching, people = [], flags = {}, revision = 0;
   let drafts = new Map();
   let sending = false;
@@ -47,8 +50,27 @@ export function setupMessenger(rpc, openCompletedJob) {
   viewport?.addEventListener('resize', fitViewport);
   viewport?.addEventListener('scroll', fitViewport);
 
+  function syncModal() {
+    if (compact.matches && !panel.hidden) {
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-modal', 'true');
+      for (const element of background) {
+        if (!originalInert.has(element)) originalInert.set(element, element.inert);
+        element.inert = true;
+      }
+      if (!panel.contains(document.activeElement)) get('Minimize').focus();
+    } else {
+      panel.removeAttribute('role');
+      panel.removeAttribute('aria-modal');
+      for (const [element, inert] of originalInert) element.inert = inert;
+      originalInert.clear();
+    }
+  }
+  compact.addEventListener('change', syncModal);
+
   function minimize(restoreFocus = false) {
     panel.hidden = true;
+    syncModal();
     launch.hidden = !profile;
     ++revision;
     if (restoreFocus && profile) launch.focus();
@@ -188,6 +210,7 @@ export function setupMessenger(rpc, openCompletedJob) {
   launch.onclick = () => {
     panel.hidden = false;
     launch.hidden = true;
+    syncModal();
     fitViewport();
     get('Minimize').focus();
     render();
@@ -195,8 +218,18 @@ export function setupMessenger(rpc, openCompletedJob) {
   get('Minimize').onclick = () => minimize(true);
   panel.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
+      event.preventDefault();
       event.stopPropagation();
       minimize(true);
+    } else if (event.key === 'Tab' && compact.matches) {
+      const controls = [...panel.querySelectorAll('button, a[href], input, select, textarea, [tabindex]')]
+        .filter(element => element.tabIndex >= 0 && !element.matches(':disabled') &&
+          element.getClientRects().length && getComputedStyle(element).visibility === 'visible');
+      const boundary = event.shiftKey ? controls[0] : controls.at(-1);
+      if (document.activeElement === boundary) {
+        event.preventDefault();
+        (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
+      }
     }
   });
   get('Back').onclick = () => {
