@@ -2,9 +2,15 @@ const types = {
   requests: 'A new job request is available.',
   messages: 'There is new activity in a job conversation.'
 };
+export function canReceive(user, type) {
+  if (user?.role === 'supervisor') return type === 'requests' || type === 'messages';
+  const roles = user?.roles || [];
+  return type === 'requests' ? roles.some(role => role === 'driver' || role === 'patrol') :
+    roles.some(role => ['post', 'driver', 'patrol', 'supervisor'].includes(role));
+}
 export const notificationWindowMs = 10 * 60 * 1000;
 
-export function setupNotifications({get, currentUser}) {
+export function setupNotifications({get, currentUser, playSound = () => {}}) {
   const controls = get('notificationControls');
   const status = get('notificationStatus');
   const permission = get('notificationPermission');
@@ -129,11 +135,6 @@ export function setupNotifications({get, currentUser}) {
     fallbackStorage || fallbackAccessDenied ? fallbackRevocations.get(intentKey(user, type)) : null;
   function enabled(user, type) {
     return !optOutFailed(user, type) && optedInAt(preference(user, type, cachedFallback(user, type)));
-  }
-  function canReceive(user, type) {
-    const roles = user?.roles || [];
-    return type === 'requests' ? roles.some(role => role === 'driver' || role === 'patrol') :
-      roles.some(role => role === 'post' || role === 'driver' || role === 'patrol');
   }
   const hasUnsavedOptOut = user => user && Object.keys(types).some(type => optOutFailed(user, type));
 
@@ -409,6 +410,7 @@ export function setupNotifications({get, currentUser}) {
       messages[type].hidden = false;
       banner.hidden = false;
       announcements[type].replaceChildren(types[type]);
+      playSound(user);
     });
   }
 

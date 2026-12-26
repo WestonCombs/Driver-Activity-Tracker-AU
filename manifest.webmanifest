@@ -1,0 +1,9 @@
+{
+  "id": "./",
+  "name": "AU Dispatch Hub",
+  "short_name": "Dispatch Hub",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "icons": [{"src": "icons/post.png", "sizes": "1254x1254", "type": "image/png", "purpose": "any"}]
+}

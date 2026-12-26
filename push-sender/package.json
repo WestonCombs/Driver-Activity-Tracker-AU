@@ -1,0 +1,8 @@
+{
+  "name": "au-dispatch-push-sender",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node sender.mjs --send" },
+  "dependencies": { "web-push": "3.6.7" },
+  "engines": { "node": ">=20" }
+}

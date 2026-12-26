@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+import {canReceive} from '../notifications.js';
+import {setupUnreadBadge, setupAlertSound, setupBackgroundPush} from '../notification-extras.js';
+import {runPushCycle, safeEndpoint} from '../push-sender/sender.mjs';
+
+function globals(t, values) {
+  for (const [key,value] of Object.entries(values)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>previous ? Object.defineProperty(globalThis,key,previous) : delete globalThis[key]);
+  }
+}
+function nodes() {
+  const map = new Map();
+  return id => {
+    if (!map.has(id)) {
+      const classes = new Set();
+      map.set(id,{hidden:true,checked:false,disabled:false,textContent:'',attrs:{},classList:classes,
+        setAttribute(name,value){this.attrs[name]=value;}});
+      classes.remove = classes.delete.bind(classes);
+    }
+    return map.get(id);
+  };
+}
+
+test('supervisor can opt into requests and conversations; officer only conversations', ()=>{
+  const supervisor={role:'supervisor',roles:['supervisor','post','driver','patrol']};
+  assert.equal(canReceive(supervisor,'requests'),true);
+  assert.equal(canReceive(supervisor,'messages'),true);
+  assert.equal(canReceive({role:'post',roles:['post']},'requests'),false);
+  assert.equal(canReceive({role:'post',roles:['post']},'messages'),true);
+});
+
+test('unread badge uses actual count, caps above 20, pulses only on increases and resets account state', ()=>{
+  const get=nodes(), badge=setupUnreadBadge(get), element=get('messengerUnreadBadge');
+  badge.set(0); assert.equal(element.hidden,true);
+  badge.set(20); assert.equal(element.textContent,'20'); assert(element.classList.has('pulse'));
+  element.classList.delete('pulse'); badge.set(20); assert(!element.classList.has('pulse'));
+  badge.set(21); assert.equal(element.textContent,'20+'); assert(element.classList.has('pulse'));
+  assert.match(get('messengerLaunch').attrs['aria-label'],/21 unread/);
+  element.classList.delete('pulse'); badge.set(1); assert.equal(element.textContent,'1'); assert(!element.classList.has('pulse'));
+  badge.set(0); assert(element.hidden);
+  badge.set('junk'); assert(element.hidden);
+  badge.reset(); badge.set(4); assert(!element.classList.has('pulse'));
+});
+
+test('in-app sound defaults off, unlocks after opt-in, and stops immediately after opt-out or account switch', t=>{
+  const get=nodes(), store=new Map(); let starts=0;
+  const user={id:'synthetic'}, other={id:'another'}; let active=user;
+  const gain={gain:{setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){}};
+  class AudioContext {
+    state='running'; currentTime=1; destination={};
+    createOscillator(){return {frequency:{},connect(){return gain;},start(){starts++;},stop(){}};}
+    createGain(){return gain;}
+  }
+  globals(t,{window:{AudioContext,addEventListener(){}},localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)}});
+  const sound=setupAlertSound({get,currentUser:()=>active});
+  sound.render(); sound.play(user); assert.equal(starts,0);
+  get('notificationSound').checked=true; get('notificationSound').onchange(); sound.play(user); assert.equal(starts,1);
+  active=other; sound.play(user); assert.equal(starts,1);
+  active=user; get('notificationSound').checked=false; get('notificationSound').onchange(); sound.play(user); assert.equal(starts,1);
+});
+
+function pushFixture(t, publicKey='fixture-only') {
+  const get=nodes(), calls=[];
+  const user={id:'fixture',session_id:'fixture-session',role:'supervisor',roles:['supervisor']};
+  let active=user, subscription, saved, permission='default', registers=0, subscribes=0, prompts=0;
+  const sub={endpoint:'https://fcm.googleapis.com/fcm/send/synthetic',toJSON(){return {endpoint:this.endpoint,keys:{p256dh:'synthetic',auth:'synthetic'}};},async unsubscribe(){subscription=null;return true;}};
+  const registration={pushManager:{async getSubscription(){return subscription;},async subscribe(options){assert.equal(options.userVisibleOnly,true);subscribes++;return subscription=sub;}}};
+  globals(t,{isSecureContext:true,window:{PushManager:{},Notification:{}},Notification:{get permission(){return permission;},async requestPermission(){prompts++;return permission=permission==='denied'?'denied':'granted';}},
+    navigator:{serviceWorker:{async register(){registers++;return registration;},async getRegistration(){return registration;}}}});
+  const rpc=async (name,args)=>{
+    calls.push([name,args]);
+    if(name==='dispatch_push_preferences') return {data:saved};
+    if(name==='save_dispatch_push') {saved={requests:args.p_requests,messages:args.p_messages};return {data:null};}
+    if(name==='remove_dispatch_push'){saved=null;return {data:true};}
+    assert.fail(name);
+  };
+  const push=setupBackgroundPush({get,currentUser:()=>active,rpc,publicKey});
+  return {get,push,calls,counts:()=>({registers,subscribes,prompts}),setPermission:p=>permission=p,switch:()=>active={...user,session_id:'other-session'}};
+}
+
+test('background push is inert when not configured and never prompts on settings load',async t=>{
+  const f=pushFixture(t,''); await f.push.render();
+  assert.deepEqual(f.counts(),{registers:0,subscribes:0,prompts:0});
+  assert(f.get('pushSave').disabled); assert.equal(f.calls.length,0);
+});
+
+test('explicit background opt-in saves selected types; reopening reads preferences; disable unsubscribes',async t=>{
+  const f=pushFixture(t); await f.push.render();
+  assert.deepEqual(f.counts(),{registers:1,subscribes:0,prompts:0});
+  assert(f.get('pushSave').disabled);
+  f.get('pushMessages').checked=true; f.get('pushMessages').onchange();
+  assert(!f.get('pushSave').disabled);
+  await f.get('pushSave').onclick();
+  assert.deepEqual(f.counts(),{registers:1,subscribes:1,prompts:1});
+  assert.equal(f.calls.at(-1)[0],'save_dispatch_push');
+  assert.equal(f.calls.at(-1)[1].p_requests,false); assert.equal(f.calls.at(-1)[1].p_messages,true);
+  await f.push.render(); assert(f.get('pushMessages').checked); assert(!f.get('pushRequests').checked);
+  await f.get('pushDisable').onclick(); assert(!f.get('pushMessages').checked);
+  assert.equal(f.calls.at(-1)[0],'remove_dispatch_push');
+});
+
+test('permission denied cannot create a push subscription or save server consent',async t=>{
+  const f=pushFixture(t); await f.push.render(); f.setPermission('denied');
+  f.get('pushRequests').checked=true; f.get('pushRequests').onchange(); await f.get('pushSave').onclick();
+  assert.equal(f.counts().subscribes,0); assert.equal(f.calls.length,0);
+});
+
+const delivery={endpoint:'https://fcm.googleapis.com/fcm/send/synthetic',user_id:'11111111-1111-1111-1111-111111111111',keys:{p256dh:'A'.repeat(87),auth:'B'.repeat(22)}};
+test('sender rechecks eligibility, groups notifications, skips unsafe endpoints, and removes expired subscriptions',async()=>{
+  const calls=[], sent=[];
+  const claimed=[{subscription_id:1,kind:'messages',event_id:'read'}, {subscription_id:1,kind:'messages',event_id:'fresh'},
+    {subscription_id:2,kind:'requests',event_id:'revoked'}, {subscription_id:3,kind:'requests',event_id:'unsafe'},
+    {subscription_id:4,kind:'requests',event_id:'expired'}];
+  const rpc=async (name,args)=>{
+    calls.push([name,args]);
+    if(name==='claim_dispatch_push') return claimed;
+    if(name==='expire_dispatch_push') return null;
+    if(['read','revoked'].includes(args.p_event)) return null;
+    if(args.p_event==='unsafe') return {...delivery,endpoint:'https://127.0.0.1/private'};
+    if(args.p_event==='expired') return {...delivery,endpoint:'https://fcm.googleapis.com/fcm/send/expired'};
+    return delivery;
+  };
+  const result=await runPushCycle({rpc,send:async(sub,data,options)=>{
+    assert.equal(options.TTL,60); sent.push([sub,JSON.parse(data)]);
+    if(sub.endpoint.endsWith('expired')) throw Object.assign(new Error('synthetic expired'),{statusCode:410});
+  }});
+  assert.deepEqual(result,{claimed:5,sent:1,skipped:2,expired:1,failed:0});
+  assert.equal(sent.length,2); assert.deepEqual(Object.keys(sent[0][1]).sort(),['tag','type']);
+  assert.equal(calls.at(-1)[0],'expire_dispatch_push');
+  for(const url of ['http://fcm.googleapis.com/fcm/send/1','https://fcm.googleapis.com.evil.invalid/x','https://user@fcm.googleapis.com/x','https://fcm.googleapis.com:8080/x','https://localhost/x']) assert.equal(safeEndpoint(url),false);
+});
+
+test('worker uses only generic known payload types and reopens app when closed',async()=>{
+  const handlers={},shown=[],opened=[];
+  const self={addEventListener:(name,fn)=>handlers[name]=fn, registration:{scope:'https://synthetic.invalid/app/',showNotification:async(...args)=>shown.push(args)},
+    clients:{matchAll:async()=>[],openWindow:async url=>opened.push(url)}};
+  vm.runInNewContext(await readFile(new URL('../notification-worker.js',import.meta.url),'utf8'),{self,URL});
+  let done;
+  const push=data=>{handlers.push({data:{json:()=>data},waitUntil:p=>done=p});return done;};
+  await push({type:'messages',tag:'dispatch-messages:'+delivery.user_id,text:'private content'});
+  assert.equal(shown.length,1); assert.equal(shown[0][1].body,'There is new activity in a job conversation.');
+  await push({type:'unknown',tag:'x'}); assert.equal(shown.length,1);
+  handlers.notificationclick({notification:{close(){}},waitUntil:p=>done=p}); await done;
+  assert.deepEqual(opened,['https://synthetic.invalid/app/index.html']);
+});
+
+test('migration contains protected push RPCs, supervisor recipient/escallation and unbounded unread count',async()=>{
+  const sql=await readFile(new URL('../supabase/supervisor-and-background-alerts.sql',import.meta.url),'utf8');
+  assert.match(sql,/a\.role='supervisor' and j\.dispatch_role='supervisor' and j\.supervisor is null/);
+  assert.match(sql,/coalesce\(j\.supervisor_requested_at,j\.created_at\)/);
+  assert.match(sql,/p_user=j\.supervisor/);
+  assert.match(sql,/c\.sent_from_communicate and not c\.private/);
+  assert.match(sql,/c\.id>coalesce\(r\.through_id,0\)/);
+  assert.match(sql,/messages','-infinity'::timestamptz/);
+  assert.match(sql,/grant execute on function public\.claim_dispatch_push\(\).*to service_role/);
+  assert.match(sql,/on conflict do nothing/);
+  assert.match(sql,/'comment_id',c\.id/);
+});
