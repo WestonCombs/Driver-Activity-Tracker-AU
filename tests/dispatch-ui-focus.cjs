@@ -93,6 +93,7 @@ export function createClient() {
     rpc(name,args={}) {
       if(name==='dispatch_communicate_unread') return {abortSignal:()=>result(fixture.unreadCommunicate||0)};
       if(name==='tracker_session') return result(fixture.account);
+      if(name==='tracker_profile') return result({...fixture.account,email:'synthetic@example.invalid'});
       if(name==='account_status') return result({roles:[role],patrol_post_id:fixture.patrolPost});
       if(name==='dispatch_messenger') return result(args.p_action==='flags'?{direct:false,files:false}:[]);
       if(name==='save_dispatch_profile') fixture.patrolPost=args.p_post_id;
@@ -128,7 +129,7 @@ const server=http.createServer((req,res)=>{
   res.setHeader('Content-Type',ext[path.extname(file)]||'text/plain');
   if(file==='mock.js') return res.end(mock);
   if(file==='config.js') return res.end("export const supabaseUrl='http://127.0.0.1', supabasePublishableKey='fixture', trackerGatewayUrl='http://127.0.0.1', dispatchPushPublicKey='';");
-  if(!files.has(file) && !/^icons\/[a-z-]+\.png$/.test(file)){res.statusCode=404;return res.end();}
+  if(!files.has(file) && !/^icons\/[a-z0-9-]+\.png$/.test(file)){res.statusCode=404;return res.end();}
   let data=fs.readFileSync(path.join(root,file));
   if(file==='app.js'){
     data=data.toString().replace(/https:\/\/esm\.sh\/[^']+/,'./mock.js');
@@ -441,24 +442,48 @@ async function main(){
   }
   console.log('PASS roster demo controls and both views fit at 320px and 768px');
   await driver.send('Page.bringToFront');
-  for(const [button,guide] of [['iphoneHelp','iosGuide'],['androidHelp','androidGuide']]) {
-    await driver.click('#'+button);
-    assert(await driver.run("setupHelp.open && !document.getElementById('"+guide+"').hidden"));
-    await driver.click('#setupHelp button');
+  await driver.click('#manageProfile');
+  await driver.wait("!profileSettings.hidden");
+  await driver.click('#profileSections [data-section=notifications]');
+  const captureDir=process.env.DISPATCH_TEST_SCREENSHOTS;
+  const capture=async name=>{
+    if(!captureDir)return;
+    const {data}=await driver.send('Page.captureScreenshot',{format:'png'});
+    fs.writeFileSync(path.join(captureDir,name+'.png'),Buffer.from(data,'base64'));
+  };
+  for(const [width,height,mobile] of [[1440,900,false],[390,844,true],[320,720,true]]) {
+    await driver.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});
+    await driver.run("window.scrollTo(0,0)");
+    await capture('notification-settings-'+width);
+    assert(await driver.run("profileNotifications.getBoundingClientRect().width>0 && document.documentElement.scrollWidth<=innerWidth"));
+    assert(await driver.run("[...profileNotifications.querySelectorAll('input[role=switch]')].every(input=>input.nextElementSibling.classList.contains('notify-switch-track'))"));
+    for(const [button,guide] of [['iphoneHelp','iosGuide'],['androidHelp','androidGuide']]) {
+      await driver.click('#'+button);
+      await driver.wait("setupHelp.open && !document.getElementById('"+guide+"').hidden && [...document.getElementById('"+guide+"').querySelectorAll('img')].every(i=>i.complete&&i.naturalWidth>0)");
+      assert(await driver.run("document.getElementById('"+guide+"').querySelectorAll('.guide-steps li').length===6"));
+      await capture(guide+'-'+width);
+      assert(await driver.run("setupHelp.scrollWidth<=setupHelp.clientWidth+1 && setupHelp.getBoundingClientRect().width<=innerWidth && setupHelp.querySelector('.guide-footer button').getBoundingClientRect().bottom<=innerHeight"));
+      await driver.run('setupHelp.querySelector(".guide-content").scrollTop=setupHelp.querySelector(".guide-content").scrollHeight');
+      assert(await driver.run('setupHelp.querySelectorAll(".guide-note")[setupHelp.querySelectorAll(".guide-note").length-1].getBoundingClientRect().top < setupHelp.querySelector(".guide-footer").getBoundingClientRect().top'));
+      await driver.click('#setupHelp button');
+    }
   }
+  await driver.send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   await driver.click('#notificationControls input[value=requests]');
   await driver.wait("!shiftAction.hidden");
   await driver.click('#shiftAction');
   assert(await driver.run("shiftDialog.open && !shiftYes.disabled"));
+  await capture('shift-registration');
   await driver.click('#shiftBack');
   await driver.click('#shiftNext');
   await driver.click('#shiftYes');
-  assert(await driver.run("!shiftDialog.open && shiftStatus.textContent.includes('active until')"));
+  assert(await driver.run("!shiftDialog.open && shiftStatus.textContent.includes('Shift notifications active') && shiftStatusDetail.textContent.includes('Expires')"));
+  await capture('shift-active');
   await driver.click('#shiftAction');
   await driver.click('#shiftAction');
   await driver.click('#shiftNo');
   assert(await driver.run("!shiftDialog.open && shiftStatus.textContent.includes('inactive')"));
-  console.log('PASS phone setup dialogs, shift selection, consent, early stop and decline');
+  console.log('PASS notification settings and illustrated phone guides at 1440px, 390px and 320px; shift selection, consent, early stop and decline');
   for(const t of tabs) assert.deepEqual(t.errors,[]);
 }
 main().catch(error=>{console.error(error.stack);process.exitCode=1;}).finally(()=>{

@@ -9,22 +9,79 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="workspace.css">
 <body class="dispatch-app">
-<dialog id="shiftDialog" aria-labelledby="shiftHeading">
-<h2 id="shiftHeading"></h2><p id="shiftQuestion"></p>
-<div class="shiftCard"><div class="shiftPicker">
-<button id="shiftBack" aria-label="Previous shift">‹</button>
-<div aria-live="polite"><strong id="shiftName"></strong><div id="shiftTime"></div></div>
-<button id="shiftNext" aria-label="Next shift">›</button></div>
-<p id="shiftExpiry"></p></div>
-<button id="shiftYes">Yes, Enable Notifications</button>
-<button id="shiftNo" class="secondary">Not Now</button></dialog>
-<dialog id="setupHelp" aria-labelledby="setupTitle"><h2 id="setupTitle"></h2>
-<div id="iosGuide"><p>Safari lets you use Dispatch Hub in a tab. For alerts when it’s closed, install it on your Home Screen (iOS 16.4 or later).</p>
-<ol><li>Open Dispatch Hub in Safari and tap Share.</li><li>Choose Add to Home Screen.</li><li>Turn on Open as Web App if shown, then tap Add.</li></ol></div>
-<div id="androidGuide"><p>Chrome can receive alerts without installation. Installing adds an icon and opens Dispatch Hub in its own window without the address bar.</p>
-<ol><li>Open Dispatch Hub in Chrome and tap ⋮.</li><li>Choose Add to Home screen or Install app.</li><li>Tap Install to confirm.</li></ol></div>
-<p>Open the installed web app (PWA) from its icon. In Settings → Notifications, select your alerts, turn on Device Notifications and tap Allow. Approve each shift to receive alerts until it ends.</p>
-<form method="dialog"><button>Done</button></form></dialog>
+<dialog id="shiftDialog" class="notification-dialog" aria-labelledby="shiftHeading">
+  <div class="notify-dialog-symbol"><span class="notify-bell" aria-hidden="true"></span></div>
+  <h2 id="shiftHeading"></h2>
+  <p id="shiftQuestion"></p>
+  <div class="shiftCard"><div class="shiftPicker">
+    <button id="shiftBack" type="button" aria-label="Previous shift"><span aria-hidden="true">‹</span></button>
+    <div aria-live="polite"><strong id="shiftName"></strong><div id="shiftTime"></div></div>
+    <button id="shiftNext" type="button" aria-label="Next shift"><span aria-hidden="true">›</span></button>
+  </div><p id="shiftExpiry"></p></div>
+  <button id="shiftYes" type="button">Yes, Enable Notifications</button>
+  <button id="shiftNo" type="button" class="secondary">Not Now</button>
+</dialog>
+<dialog id="setupHelp" class="notification-dialog" aria-labelledby="setupTitle">
+  <div class="guide-content">
+  <div class="guide-heading"><span id="setupDeviceIcon" class="notify-phone" aria-hidden="true"></span><h2 id="setupTitle" tabindex="-1" autofocus></h2></div>
+  <div id="iosGuide" class="notification-guide" hidden>
+  <p class="guide-lead">To receive notifications when Dispatch Hub is closed, install it on your Home Screen.</p>
+  <div class="guide-illustration" aria-hidden="true">
+    <div class="guide-figure"><div class="guide-phone"><div class="guide-phone-top"><span>9:41</span><span>● ▰</span></div>
+    <div class="guide-browser-bar"><span>Dispatch Hub</span><span class="guide-browser-action">↥</span></div>
+    <div class="guide-menu"><small>Share</small><div class="guide-menu-row">Copy Link</div><div class="guide-menu-highlight"><span aria-hidden="true">＋</span> Add to Home Screen</div><div class="guide-menu-row">Add Bookmark</div></div>
+    <div class="guide-home-indicator"></div></div><span>Share menu</span></div>
+    <div class="guide-arrow">→</div>
+    <div class="guide-figure"><div class="guide-phone"><div class="guide-phone-top"><span>9:41</span><span>● ▰</span></div>
+    <div class="guide-install-screen"><img src="icons/hub-192.png" alt=""><strong>Dispatch Hub</strong><span>Open as Web App</span><span class="guide-mini-confirm">Add</span></div>
+    <div class="guide-home-indicator"></div></div><span>Add to Home Screen</span></div>
+  </div>
+  <span class="guide-illustration-note">Illustrated guide · Menu wording may vary</span>
+  <h3 class="guide-section-heading">How to install</h3>
+  <ol class="guide-steps">
+    <li>Open Dispatch Hub in <strong>Safari</strong>.</li>
+    <li>Tap the <strong>Share button</strong>.</li>
+    <li>Select <strong>Add to Home Screen</strong>.</li>
+    <li>Enable <strong>Open as Web App</strong>, if shown, and tap <strong>Add</strong>.</li>
+    <li>Open Dispatch Hub using its new Home Screen icon.</li>
+    <li>In Settings → Notifications, enable <strong>Device Notifications</strong> and tap Allow when prompted.</li>
+  </ol>
+  <aside class="guide-callout"><span class="guide-info" aria-hidden="true">i</span><div><strong>Why install the app?</strong>
+    <p>You can use Dispatch Hub normally in Safari. Installing it allows compatible iPhones to receive notifications when the app is closed.</p>
+  </div></aside>
+  <p class="guide-note">Requires iOS 16.4 or newer for push notifications.</p>
+</div>
+  <div id="androidGuide" class="notification-guide" hidden>
+  <p class="guide-lead">Install Dispatch Hub for easier access and a dedicated app experience.</p>
+  <div class="guide-illustration" aria-hidden="true">
+    <div class="guide-figure"><div class="guide-phone"><div class="guide-phone-top"><span>9:41</span><span>● ▰</span></div>
+    <div class="guide-browser-bar"><span>Dispatch Hub</span><span class="guide-browser-action">⋮</span></div>
+    <div class="guide-menu"><small>Browser menu</small><div class="guide-menu-row">New tab</div><div class="guide-menu-highlight"><span aria-hidden="true">＋</span> Install app</div><div class="guide-menu-row">Settings</div></div>
+    <div class="guide-home-indicator"></div></div><span>Chrome menu</span></div>
+    <div class="guide-arrow">→</div>
+    <div class="guide-figure"><div class="guide-phone"><div class="guide-phone-top"><span>9:41</span><span>● ▰</span></div>
+    <div class="guide-install-screen"><img src="icons/hub-192.png" alt=""><strong>Dispatch Hub</strong><span>Install Dispatch Hub</span><span class="guide-mini-confirm">Install</span></div>
+    <div class="guide-home-indicator"></div></div><span>Install app</span></div>
+  </div>
+  <span class="guide-illustration-note">Illustrated guide · Menu wording may vary</span>
+  <h3 class="guide-section-heading">How to install</h3>
+  <ol class="guide-steps">
+    <li>Open Dispatch Hub in <strong>Google Chrome</strong>.</li>
+    <li>Tap the <strong>three-dot menu</strong>.</li>
+    <li>Select <strong>Install app or Add to Home Screen</strong>.</li>
+    <li>Confirm the installation.</li>
+    <li>Open Dispatch Hub using its new Home Screen icon.</li>
+    <li>In Settings → Notifications, enable <strong>Device Notifications</strong> and tap Allow when prompted.</li>
+  </ol>
+  <aside class="guide-callout"><span class="guide-info" aria-hidden="true">i</span><div><strong>Why install the app?</strong>
+    <p>Android supports notifications in compatible browsers. Installing Dispatch Hub gives you a dedicated app icon and removes the browser address bar.</p>
+  </div></aside>
+
+</div>
+  <p class="guide-note">Each shift requires your approval. Notifications stop when that shift ends. Closed-app alerts must also be configured by the administrator.</p>
+  </div>
+  <form method="dialog" class="guide-footer"><button>Done</button></form>
+</dialog>
 <main>
   <header>
     <div class="profile-heading">
@@ -239,23 +296,31 @@
     </div>
     <section class="sheet" id="profileNotifications" aria-labelledby="notificationHeading">
       <h2 id="notificationHeading">Notifications</h2>
-
-      <div class="shiftCard"><strong id="shiftStatus"></strong>
-        <p>Notifications stop at the end of your selected shift. Each shift requires your approval.</p>
-        <button id="shiftAction" type="button" hidden>Enable for this shift</button>
+      <div class="shiftCard notification-shift-status" id="shiftStatusCard" data-active="false">
+        <div class="shift-status-overview">
+          <span class="shift-status-symbol"><span class="notify-bell" aria-hidden="true"></span></span>
+          <div aria-live="polite"><strong id="shiftStatus">Notifications inactive</strong>
+            <p id="shiftStatusDetail">Notifications are only provided until the end of your selected shift. Enable them separately for each shift.</p>
+          </div>
+        </div>
+        <button id="shiftAction" type="button" class="secondary" hidden>Enable for this shift</button>
       </div>
       <fieldset id="notificationControls"><legend>Notify me about</legend>
-        <label>Job Requests<input role="switch" type="checkbox" value="requests"></label>
-        <label>Communicate Messages<input role="switch" type="checkbox" value="messages"></label>
+        <label class="notification-setting-row"><span>Job Requests</span><input type="checkbox" role="switch" value="requests"><span class="notify-switch-track" aria-hidden="true"></span></label>
+        <label class="notification-setting-row"><span>Communicate Messages</span><input type="checkbox" role="switch" value="messages"><span class="notify-switch-track" aria-hidden="true"></span></label>
       </fieldset>
-      <fieldset><legend>Delivery</legend>
-        <label>In-app Sound<input role="switch" type="checkbox" id="notificationSound"></label>
-        <label>Device Notifications<input role="switch" type="checkbox" id="deviceAlerts"></label>
+      <fieldset class="notification-delivery"><legend>Notification preferences</legend>
+        <label class="notification-setting-row"><span>Notification Sound</span><input type="checkbox" role="switch" id="notificationSound"><span class="notify-switch-track" aria-hidden="true"></span></label>
+        <label class="notification-setting-row"><span>Device Notifications</span><input type="checkbox" role="switch" id="deviceAlerts" aria-describedby="deviceStatus"><span class="notify-switch-track" aria-hidden="true"></span></label>
       </fieldset>
-      <p id="notificationStatus" role="status"></p><p id="deviceStatus" role="status"></p>
-      <h3>Notification setup</h3>
-      <button type="button" class="secondary" id="iphoneHelp">iPhone Setup</button>
-      <button type="button" class="secondary" id="androidHelp">Android Setup</button>
+      <p id="notificationStatus" class="notification-feedback" role="status"></p>
+      <p id="deviceStatus" class="notification-feedback" role="status"></p>
+      <h3 class="notification-setup-heading">Notification Setup</h3>
+      <div class="notification-setup-options">
+        <button type="button" class="secondary notification-setup-button" id="iphoneHelp"><span class="notify-phone" aria-hidden="true"></span><span>iPhone Setup</span><span aria-hidden="true" class="notify-chevron">›</span></button>
+        <button type="button" class="secondary notification-setup-button" id="androidHelp"><span class="notify-phone notify-android" aria-hidden="true"></span><span>Android Setup</span><span aria-hidden="true" class="notify-chevron">›</span></button>
+      </div>
+      <p class="notification-save-note">Preferences automatically save when changed.</p>
       <div hidden><button id="notificationPermission"></button><input id="pushRequests"><input id="pushMessages"><button id="pushSave"></button><button id="pushDisable"></button><p id="pushStatus"></p></div>
     </section>
     <div id="profileSignIn">
