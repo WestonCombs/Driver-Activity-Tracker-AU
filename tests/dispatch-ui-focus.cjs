@@ -119,7 +119,7 @@ export function createClient() {
   };
 }
 `;
-const files=new Set(['index.html','shift-roster-demo.html','app.js','theme.js','style.css','workspace.css','messenger.js','notifications.js','notification-extras.js','manifest.webmanifest']);
+const files=new Set(['index.html','shift-roster-demo.html','app.js','theme.js','style.css','workspace.css','messenger.js','notifications.js','notification-extras.js','shift-alerts.js','manifest.webmanifest']);
 const ext={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webmanifest':'application/manifest+json'};
 const server=http.createServer((req,res)=>{
   const file=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
@@ -440,6 +440,25 @@ async function main(){
     }
   }
   console.log('PASS roster demo controls and both views fit at 320px and 768px');
+  await driver.send('Page.bringToFront');
+  for(const [button,guide] of [['iphoneHelp','iosGuide'],['androidHelp','androidGuide']]) {
+    await driver.click('#'+button);
+    assert(await driver.run("setupHelp.open && !document.getElementById('"+guide+"').hidden"));
+    await driver.click('#setupHelp button');
+  }
+  await driver.click('#notificationControls input[value=requests]');
+  await driver.wait("!shiftAction.hidden");
+  await driver.click('#shiftAction');
+  assert(await driver.run("shiftDialog.open && !shiftYes.disabled"));
+  await driver.click('#shiftBack');
+  await driver.click('#shiftNext');
+  await driver.click('#shiftYes');
+  assert(await driver.run("!shiftDialog.open && shiftStatus.textContent.includes('active until')"));
+  await driver.click('#shiftAction');
+  await driver.click('#shiftAction');
+  await driver.click('#shiftNo');
+  assert(await driver.run("!shiftDialog.open && shiftStatus.textContent.includes('inactive')"));
+  console.log('PASS phone setup dialogs, shift selection, consent, early stop and decline');
   for(const t of tabs) assert.deepEqual(t.errors,[]);
 }
 main().catch(error=>{console.error(error.stack);process.exitCode=1;}).finally(()=>{

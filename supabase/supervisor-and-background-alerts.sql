@@ -83,6 +83,7 @@ grant execute on function public.dispatch_communicate_unread() to authenticated;
 -- Per-session/device opt-in. A subscription is a capability: never expose its endpoint or keys
 -- to other users. Expired sessions cascade-delete subscriptions and delivery records.
 create table tracker_private.dispatch_push_subscriptions (
+  shift_end timestamptz not null,
   id bigint generated always as identity primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
   session_id uuid not null references auth.sessions(id) on delete cascade,
@@ -112,7 +113,7 @@ begin
       and s.session_id=tracker_private.session_id());
 end $$;
 
-create function public.save_dispatch_push(p_subscription jsonb,p_session uuid,p_requests boolean,p_messages boolean) returns void
+create function public.save_dispatch_push(p_subscription jsonb,p_session uuid,p_requests boolean,p_messages boolean,p_end timestamptz) returns void
 language plpgsql security definer set search_path='' as $$
 declare endpoint_value text := p_subscription->>'endpoint';
   public_key text := p_subscription->'keys'->>'p256dh';
@@ -125,6 +126,12 @@ begin
     or not (coalesce(p_requests,false) or coalesce(p_messages,false))
     or (p_requests and actor<>'supervisor' and not (tracker_private.has_dispatch_role('driver') or tracker_private.has_dispatch_role('patrol')))
     then raise exception 'Invalid background notification settings'; end if;
+  -- Validate site-local boundaries, including overnight DST transitions.
+  if p_end is null or p_end<=clock_timestamp()
+    or (p_end at time zone 'America/Indiana/Indianapolis')::time not in (time '06:00',time '14:00',time '22:00')
+    or clock_timestamp()<(((p_end at time zone 'America/Indiana/Indianapolis')-interval '8 hours')
+      at time zone 'America/Indiana/Indianapolis')-interval '1 hour'
+    then raise exception 'Outside shift registration window'; end if;
   -- Explicit provider allowlist; sender repeats URL validation before networking.
   if endpoint_value is null or length(endpoint_value)>2048 or endpoint_value !~
     '^https://(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|([A-Za-z0-9-]+\.)*notify\.windows\.com|([A-Za-z0-9-]+\.)*push\.apple\.com)/[!-~]+$'
@@ -132,12 +139,12 @@ begin
     or auth_value is null or auth_value !~ '^[A-Za-z0-9_-]{22}={0,2}$'
     then raise exception 'Unsupported push subscription'; end if;
   -- Never transfer an active endpoint between accounts/sessions silently.
-  insert into tracker_private.dispatch_push_subscriptions as s(user_id,session_id,endpoint,p256dh,auth_key,enrollment_ip,requests_since,messages_since)
-    values(auth.uid(),p_session,endpoint_value,public_key,auth_value,tracker_private.request_ip(),
+  insert into tracker_private.dispatch_push_subscriptions as s(shift_end,user_id,session_id,endpoint,p256dh,auth_key,enrollment_ip,requests_since,messages_since)
+    values(p_end,auth.uid(),p_session,endpoint_value,public_key,auth_value,tracker_private.request_ip(),
       case when p_requests then now() end,case when p_messages then now() end)
-    on conflict(endpoint) do update set p256dh=excluded.p256dh,auth_key=excluded.auth_key,enrollment_ip=excluded.enrollment_ip,
-      requests_since=case when p_requests then coalesce(s.requests_since,now()) end,
-      messages_since=case when p_messages then coalesce(s.messages_since,now()) end
+    on conflict(endpoint) do update set shift_end=p_end,p256dh=excluded.p256dh,auth_key=excluded.auth_key,enrollment_ip=excluded.enrollment_ip,
+      requests_since=case when p_requests then case when s.shift_end=p_end then coalesce(s.requests_since,now()) else now() end end,
+      messages_since=case when p_messages then case when s.shift_end=p_end then coalesce(s.messages_since,now()) else now() end end
     where s.user_id=auth.uid() and s.session_id=p_session;
   if not found then raise exception 'This device has an existing subscription. Turn it off before enabling again.'; end if;
 end $$;
@@ -151,13 +158,13 @@ begin
     and s.user_id=auth.uid() and s.session_id=p_session;
   return found;
 end $$;
-revoke all on function public.dispatch_push_preferences(text),public.save_dispatch_push(jsonb,uuid,boolean,boolean),public.remove_dispatch_push(text,uuid) from public,anon;
-grant execute on function public.dispatch_push_preferences(text),public.save_dispatch_push(jsonb,uuid,boolean,boolean),public.remove_dispatch_push(text,uuid) to authenticated;
+revoke all on function public.dispatch_push_preferences(text),public.save_dispatch_push(jsonb,uuid,boolean,boolean,timestamptz),public.remove_dispatch_push(text,uuid) from public,anon;
+grant execute on function public.dispatch_push_preferences(text),public.save_dispatch_push(jsonb,uuid,boolean,boolean,timestamptz),public.remove_dispatch_push(text,uuid) to authenticated;
 
 -- The sender cannot rely on old entitlement, an expired session, or a blocked account/IP.
 create function tracker_private.dispatch_push_allowed(s tracker_private.dispatch_push_subscriptions) returns boolean
 language sql stable set search_path='' as $$
-  select exists(select from auth.sessions a join public.staff p on p.id=a.user_id
+  select s.shift_end>now() and exists(select from auth.sessions a join public.staff p on p.id=a.user_id
     join tracker_private.sessions t on t.id=a.id and t.user_id=p.id
     where a.id=s.session_id and a.user_id=s.user_id and p.role is not null
       and (a.not_after is null or a.not_after>now())
@@ -193,7 +200,7 @@ end $$;
 -- Recheck each claimed event immediately before any network delivery.
 create function public.dispatch_push_delivery(p_subscription bigint,p_kind text,p_event text) returns jsonb
 language sql stable security definer set search_path='' as $$
-  select jsonb_build_object('endpoint',s.endpoint,'keys',jsonb_build_object('p256dh',s.p256dh,'auth',s.auth_key),'user_id',s.user_id)
+  select jsonb_build_object('endpoint',s.endpoint,'keys',jsonb_build_object('p256dh',s.p256dh,'auth',s.auth_key),'user_id',s.user_id,'expires',extract(epoch from s.shift_end)*1000)
   from tracker_private.dispatch_push_subscriptions s
   join tracker_private.dispatch_push_claims c on c.subscription_id=s.id and c.kind=p_kind and c.event_id=p_event
   cross join lateral (select case p_kind when 'requests' then s.requests_since when 'messages' then s.messages_since end since) v

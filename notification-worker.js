@@ -6,9 +6,9 @@ self.addEventListener('push', event => {
     let data;
     try { data = event.data?.json(); } catch { return; }
     const bodies = {requests: 'A new job request is available.', messages: 'There is new activity in a job conversation.'};
-    if (!data || !Object.hasOwn(bodies, data.type) || typeof data.tag !== 'string' ||
+    if (!data || !Number.isFinite(data.expires) || data.expires <= Date.now() || !Object.hasOwn(bodies, data.type) || typeof data.tag !== 'string' ||
         !/^dispatch-(requests|messages):[0-9a-f-]{36}$/i.test(data.tag) || !data.tag.startsWith('dispatch-' + data.type + ':')) return;
-    await self.registration.showNotification('AU Dispatch Hub', {body: bodies[data.type], tag: data.tag});
+    await self.registration.showNotification('AU Dispatch Hub', {icon: "icons/hub-192.png", body: bodies[data.type], tag: data.tag});
   })());
 });
 

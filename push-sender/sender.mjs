@@ -34,9 +34,10 @@ export async function runPushCycle({rpc, send}) {
           !/^[A-Za-z0-9_-]{87}=?$/.test(delivery.keys?.p256dh || '') || !/^[A-Za-z0-9_-]{22}={0,2}$/.test(delivery.keys?.auth || '')) {
         totals.skipped++; continue;
       }
-      const {endpoint, keys} = delivery;
-      const data = JSON.stringify({type: first.kind, tag: `dispatch-${first.kind}:${delivery.user_id}`});
-      await send({endpoint, keys}, data, {TTL: 60, urgency: 'normal', timeout: 10000});
+      const {endpoint, keys, expires} = delivery;
+      if (!Number.isFinite(expires) || expires <= Date.now()) { totals.skipped++; continue; }
+      const data = JSON.stringify({expires, type: first.kind, tag: `dispatch-${first.kind}:${delivery.user_id}`});
+      await send({endpoint, keys}, data, {TTL: Math.min(60, Math.max(0, Math.floor((expires-Date.now())/1000))), urgency: 'normal', timeout: 10000});
       totals.sent++;
     } catch (error) {
       if (delivery && [404,410].includes(error.statusCode)) {
