@@ -4,8 +4,8 @@ import { setupMessenger } from './messenger.js';
 import { setupNotifications } from './notifications.js';
 
 const views = { post: 'Officer', driver: 'Driver', patrol: 'Foot Patrol / Firewatch', supervisor: 'Supervisor', admin: 'Admin' };
-const screens = { post: 'Service Requests', driver: 'Driver Activity', patrol: 'Foot Patrol / Firewatch Activity', glance: 'At a Glance',
-  details: 'More Details', roster: 'Shift Roster', accounts: 'Manage Users Accounts', roles: 'Manage Account Permissions', options: 'Dashboard Configuration', audit: 'Audit Log', recent: 'Recent requests' };
+const screens = { post: 'Service Requests', driver: 'Driver Activity', patrol: 'Foot Patrol / Firewatch Activity', 
+  details: 'Activity details', roster: 'Shift Roster', accounts: 'Manage Users Accounts', roles: 'Manage Account Permissions', options: 'Dashboard Configuration', audit: 'Audit Log', recent: 'Recent requests' };
 const statuses = { Pending: 'pending', 'In progress': 'in-progress', Complete: 'complete' };
 const activityColumns = ['ID', 'Type', 'Requested by', 'Location', 'Service / Action',
   'Assigned to', 'Status', 'Requested / Started', 'Claimed', 'Response confirmed', 'Completed', 'Duration', 'Notes'];
@@ -18,10 +18,6 @@ const operationsNavigation = get('operationsNavigation');
 dispatchNavigation.onclick = event => {
   const button = event.target.closest('button[data-target]');
   if (!button) return;
-  if (button.dataset.target === 'duty') {
-    void reportForDuty(false);
-    return;
-  }
   const heading = get(button.dataset.target).querySelector('h3');
   if (heading) {
     heading.tabIndex = -1;
@@ -140,13 +136,7 @@ function setupWorkspaceKeyboard() {
     const keyboardOpen = compact.matches && profile && workspace.contains(field) && field?.matches(editable) &&
       Math.abs(viewport.scale - 1) < .01 && window.innerHeight - viewport.height > 100;
     document.body.toggleAttribute('data-workspace-keyboard', Boolean(keyboardOpen));
-    if (!keyboardOpen) {
-      document.body.style.removeProperty('--workspace-visible-height');
-      document.body.style.removeProperty('--workspace-viewport-top');
-      return;
-    }
-    document.body.style.setProperty('--workspace-visible-height', viewport.height + 'px');
-    document.body.style.setProperty('--workspace-viewport-top', viewport.offsetTop + 'px');
+    if (!keyboardOpen) return;
     const visibleTop = Math.max(viewport.offsetTop, header.getBoundingClientRect().bottom);
     const visibleBottom = viewport.offsetTop + viewport.height;
     const bounds = field.getBoundingClientRect();
@@ -158,7 +148,7 @@ function setupWorkspaceKeyboard() {
       const fieldTop = field.getBoundingClientRect().top;
       const submitBottom = submit.getBoundingClientRect().bottom;
       const overflow = submitBottom - visibleBottom + 8;
-      if (overflow > 0 && fieldTop - overflow >= visibleTop + 8) workspace.scrollBy(0, overflow);
+      if (overflow > 0 && fieldTop - overflow >= visibleTop + 8) window.scrollBy(0, overflow);
     }
   }
 
@@ -188,7 +178,7 @@ const participates = job => [job.creator, job.driver, job.patrol, job.supervisor
 const canUseJobChat = job => elevated() || (participates(job) && !job.revoked_at);
 const mobile = role => role === 'driver' || role === 'patrol';
 const actionChoices = role => choicesFor('action').filter(option => [role, 'shared'].includes(option.eligibility));
-const supervisorHome = () => profile?.role === 'supervisor' && viewRole === 'operations' && screen === 'glance';
+const supervisorHome = () => profile?.role === 'supervisor' && viewRole === 'operations' && screen === 'details';
 const entryActions = () => supervisorHome() ? choicesFor('supervisor_action') : actionChoices(viewRole);
 const statementAction = () => (viewRole === 'post' ? choicesFor('service') : entryActions())
   .some(option => option.label === title.value && option.is_statement);
@@ -277,7 +267,6 @@ function syncStaffEntryMode() {
   if (activityInProgress) title.setAttribute('aria-describedby', help.id);
   else title.removeAttribute('aria-describedby');
   const reporting = staff && title.value === dutyAction;
-  get('dispatchDuty').disabled = !canWork() || (viewRole === 'patrol' && !patrolBuildingLink.dataset.buildingNumber);
   notes.closest('label').hidden = reporting;
   notes.required = statement;
   get('notesStatus').textContent = statement ? 'Required' : 'Optional';
@@ -944,14 +933,13 @@ function markAccountMenuScreen(currentScreen) {
   }
 }
 
-async function showView(role, nextScreen = role === 'operations' ? 'glance' : role, selection = currentSelection(), job) {
+async function showView(role, nextScreen = role === 'operations' ? 'details' : role, selection = currentSelection(), job) {
   if (additionalActivityDialog.open) additionalActivityDialog.close('no');
   clearRecentHistoryError();
   closeProfileSettings();
   patrolBuildingLink.hidden = role !== 'patrol';
   const keepEntry = role === viewRole && (nextScreen === 'recent' || screen === 'recent');
   if (screen !== nextScreen || viewRole !== role) {
-    get('workspace').closest('main').scrollTop = 0;
     window.scrollTo(0, 0);
   }
   viewRole = role;
@@ -978,9 +966,8 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   const entryShortcut = dispatchNavigation.querySelector('[data-target="entry"]');
   entryShortcut.textContent = role === 'post' ? 'New request' : 'Start activity';
   entryShortcut.disabled = true;
-  get('dispatchDuty').disabled = true;
   get('screen').textContent = screens[screen];
-  get('home').hidden = screen === (operator ? 'glance' : role);
+  get('home').hidden = screen === (operator ? 'details' : role);
   get('recentMenu').hidden = false;
   renderProfiles();
   get('directory').hidden = !['roles','accounts'].includes(screen);
@@ -1000,11 +987,10 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
     showQueueNotice('loading');
   }
   optionManager.hidden = screen !== 'options';
-  get('moreDetails').hidden = screen !== 'glance';
   get('openShiftRoster').hidden = !elevated();
   get('shiftRoster').hidden = screen !== 'roster';
   if (screen === 'roster') delete get('rosterShift').dataset.start;
-  get('activityFilters').hidden = screen !== 'glance' && screen !== 'details';
+  get('activityFilters').hidden = screen !== 'details';
   if (!get('activityFilters').hidden) {
     get('activityDate').max = dateKey(new Date());
     selectActivity(selection);
@@ -1040,7 +1026,7 @@ function officerWorkLocation() {
   return viewRole === 'post' ? choicesFor('location').find(post => post.label === location.value) : undefined;
 }
 
-async function reportForDuty(fromEntry = true) {
+async function reportForDuty() {
   const role = viewRole;
   if (screen !== role || !canWork() || busy || checkingActivityStart || reportDutyDialog.open ||
     officerLocationDialog.open || additionalActivityDialog.open) return;
@@ -1065,13 +1051,13 @@ async function reportForDuty(fromEntry = true) {
     reportDutyDialog.showModal();
   });
   if (choice !== 'confirm' || person !== profile || role !== viewRole || !canWork() ||
-    screen !== role || (fromEntry && (title.value !== dutyAction || get('submitJob').disabled)) ||
+    screen !== role || title.value !== dutyAction || get('submitJob').disabled ||
     (role === 'patrol' && patrolNumber !== patrolBuildingLink.dataset.buildingNumber) ||
     (role === 'post' && (officerWorkLocation() !== post || building.value !== buildingLocation))) return;
   const saved = await mutate('record_shift_presence', {
     p_role: role, p_kind: 'duty', p_post: post?.id ?? null, p_building: buildingLocation
   }, 'You are listed as on duty for this shift.');
-  if (saved && fromEntry && person === profile && screen === role && title.value === dutyAction) {
+  if (saved && person === profile && screen === role && title.value === dutyAction) {
     title.value = '';
     syncStaffEntryMode();
     syncLocation();
@@ -1311,7 +1297,7 @@ function responseConfirmationEntries(job) {
 }
 
 function jobTimes(job, showFinished = true) {
-  const today = screen === 'glance' ? dateKey(new Date()) : undefined;
+  const today = screen === 'details' ? dateKey(new Date()) : undefined;
   const line = node('p', '', 'muted job-times');
   const entries = [[jobStartLabel(job), job.created_at]];
   if (job.claimed_at && (job.kind === 'request' || Date.parse(job.claimed_at) !== Date.parse(job.created_at))) {
@@ -1890,138 +1876,31 @@ function eventSection(title, entries) {
   return section;
 }
 
-function eventDetails(job) {
-  const [id, type, , location, title, , , started, , , completed, elapsed, notes] = activityValues(job);
-  const panel = node('div', '', 'event-panel');
-  const heading = node('div', '', 'event-heading');
-  const identity = node('div');
-  identity.append(node('p', `${id} · ${type}`, 'event-meta'), node('strong', title, 'event-title'));
-  heading.append(identity, badge(job));
-
-  const assignment = job.is_statement ? [['Reported by', jobPerson(job, false)]] : [['Location', location]];
-  const timing = [[jobStartLabel(job), started]];
-  if (job.kind === 'request') assignment.push(['Requested by', jobPerson(job, false)]);
-  if (supervisorRequest(job)) {
-    assignment.push([views.supervisor, job.supervisor_name || 'Unassigned']);
-    if (job.supervisor_claimed_at) timing.push(['Supervisor claimed', format(job.supervisor_claimed_at)]);
-    if (job.supervisor_finished_at) timing.push(['Supervisor finished', format(job.supervisor_finished_at)]);
-  }
-  if (!job.is_statement && (job.dispatch_role === 'patrol' || job.patrol_requested_at)) {
-    assignment.push([views.patrol, job.patrol_name || 'Unassigned']);
-    if (job.patrol_claimed_at) timing.push(['Patrol claimed', format(job.patrol_claimed_at)]);
-    if (job.patrol_finished_at) timing.push(['Patrol finished', format(job.patrol_finished_at)]);
-  }
-  if (job.assistance_requested_at) assignment.push(['Driver assistance', jobPerson(job, true)]);
-  else if (!job.is_statement && !supervisorRequest(job) && job.dispatch_role !== 'patrol') assignment.push(['Assigned to', jobPerson(job, true)]);
-  if (job.claimed_at) timing.push([job.dispatch_role !== 'driver' ? 'Driver claimed' : 'Claimed', format(job.claimed_at)]);
-  if (job.driver_finished_at && job.dispatch_role !== 'driver') timing.push(['Driver finished', format(job.driver_finished_at)]);
-  if (job.supervisor_requested_at) timing.push(['Supervisor requested', format(job.supervisor_requested_at)]);
-  timing.push(...responseConfirmationEntries(job).map(([label, timestamp]) => [label, format(timestamp)]));
-  if (job.completed_at && !job.is_statement) {
-    timing.push([finishLabel(job), completed]);
-    if (!job.deleted_at) timing.push(['Duration', elapsed]);
-  }
-
-  panel.append(heading, eventSection('Assignment', assignment), eventSection('Timing', timing));
-  if (job.notes?.trim()) {
-    const note = node('section', '', 'event-section event-notes');
-    note.append(node('h3', 'Notes'), node('p', notes));
-    panel.append(note);
-  }
-  const actions = node('div', '', 'event-actions');
-  if (elevated() && job.status !== 'Complete') {
-    const remove = node('button', 'Delete', 'secondary delete-job');
-    remove.type = 'button';
-    remove.onclick = async () => {
-      const person = profile;
-      if (busy || dialog.open || screen !== 'glance' || !elevated()) return;
-      const summary = [job.title, where(job), 'Created ' + format(job.created_at),
-        'Created by ' + (job.requester_profile?.nickname || job.requester_profile?.full || job.requester),
-        job.status].filter(Boolean).join(' · ');
-      const returnFocus = actionDialogReturn(remove, () => [
-        get('event-details-' + job.id)?.querySelector('.delete-job'),
-        get('records').querySelector(':scope > h3')
-      ]);
-      if (await confirmAction('Are you sure you want to delete this job?', 'Yes, delete', summary, returnFocus) &&
-        profile === person && screen === 'glance' && elevated()) {
-        try {
-          await save(() => client.rpc('delete_unfinished_job', {p_id: job.id}), 'Job deleted.');
-        } finally { returnFocus(); }
-      }
-    };
-    actions.append(remove);
-  }
-  actions.append(communicateButton(job));
-  panel.append(actions);
-  return panel;
-}
-
-function sheet(jobs, today, historyHasNext) {
-  const table = activityTable(['', 'Created', 'Details', 'Assignee', 'Status'], 'compact-table');
-  // Preserve the table structure for assistive technology when rows become grids.
-  table.setAttribute('role', 'table');
-  table.tHead.setAttribute('role', 'rowgroup');
-  const header = table.tHead.rows[0];
-  header.setAttribute('role', 'row');
-  for (const heading of header.cells) heading.setAttribute('role', 'columnheader');
-  header.cells[0].setAttribute('aria-label', 'Event details');
-  const body = table.createTBody();
-  body.setAttribute('role', 'rowgroup');
-  for (const job of jobs) {
-    const row = body.insertRow();
-    const toggle = node('button', '', 'secondary row-toggle');
-    toggle.type = 'button';
-    row.insertCell().append(toggle);
-    row.insertCell().append(timeButton(jobStartLabel(job), job.created_at, today));
-    const service = row.insertCell();
-    service.append(node('strong', job.title));
-    const context = node('small');
-    const destination = where(job);
-    context.append(destination ? destination + ' ' : '', '(', jobPerson(job, job.kind !== 'request' && Boolean(job.driver)), ')');
-    service.append(context);
-    const assignee = node('span', 'Assigned to ', 'compact-assignee-label');
-    assignee.setAttribute('aria-hidden', 'true');
-    row.insertCell().append(assignee, job.is_statement ? '—' : jobAssignees(job));
-    const status = row.insertCell();
-    status.append(badge(job));
-    const statusTime = !job.is_statement && (job.completed_at || firstClaim(job));
-    if (statusTime) status.append(node('small', glanceTime(statusTime, today), 'muted'));
-    for (const [label, timestamp] of responseConfirmationEntries(job)) {
-      const confirmation = node('small', label + ' ', 'response-confirmation');
-      confirmation.append(timeButton(label, timestamp, today));
-      status.append(confirmation);
+function deleteButton(job) {
+  const remove = node('button', 'Delete', 'secondary delete-job');
+  remove.type = 'button';
+  remove.dataset.deleteJob = job.id;
+  remove.onclick = async () => {
+    const person = profile;
+    if (busy || dialog.open || screen !== 'details' || !elevated()) return;
+    const summary = [job.title, where(job), 'Created ' + format(job.created_at),
+      'Created by ' + (job.requester_profile?.nickname || job.requester_profile?.full || job.requester),
+      job.status].filter(Boolean).join(' · ');
+    const returnFocus = actionDialogReturn(remove, () => [
+      ...get('records').querySelectorAll(`[data-delete-job="${job.id}"]`),
+      get('records').querySelector('h2')
+    ]);
+    if (await confirmAction('Are you sure you want to delete this job?', 'Yes, delete', summary, returnFocus) &&
+      profile === person && screen === 'details' && elevated()) {
+      try {
+        await save(() => client.rpc('delete_unfinished_job', {p_id: job.id}), 'Job deleted.');
+      } finally { returnFocus(); }
     }
-    row.setAttribute('role', 'row');
-    for (const cell of row.cells) cell.setAttribute('role', 'cell');
-    const expanded = body.insertRow();
-    expanded.className = 'compact-event-details';
-    expanded.id = 'event-details-' + job.id;
-    expanded.setAttribute('role', 'row');
-    const cell = expanded.insertCell();
-    cell.setAttribute('role', 'cell');
-    cell.colSpan = header.cells.length;
-    cell.append(eventDetails(job));
-    const updateToggle = () => {
-      const open = expandedJobs.has(job.id);
-      expanded.hidden = !open;
-      toggle.textContent = open ? '▼' : '▶';
-      toggle.setAttribute('aria-expanded', String(open));
-      toggle.setAttribute('aria-label', (open ? 'Hide' : 'Show') + ' details for ' + job.title);
-    };
-    toggle.setAttribute('aria-controls', expanded.id);
-    toggle.onclick = () => {
-      if (expandedJobs.has(job.id)) expandedJobs.delete(job.id);
-      else expandedJobs.add(job.id);
-      updateToggle();
-    };
-    updateToggle();
-  }
-  const wrap = node('div', '', 'sheet');
-  if (jobs.length) wrap.append(table);
-  else wrap.append(node('p', historyHasNext === undefined ? 'No open jobs.' : 'No closed jobs for this selection.', 'empty-state'));
-  if (historyHasNext !== undefined) appendPaging(wrap, page, historyHasNext);
-  return wrap;
+  };
+  return remove;
 }
+
+const canDelete = job => elevated() && job.status !== 'Complete' && !job.deleted_at;
 
 function appendPaging(wrap, historyPage, hasNext) {
   if (!historyPage && !hasNext) return;
@@ -2106,41 +1985,56 @@ function activityRecordCard(job, values) {
     record.append(section);
   }
   const actions = node('div', '', 'event-actions');
+  if (canDelete(job)) actions.append(deleteButton(job));
   actions.append(communicateButton(job));
   record.append(actions);
   return record;
 }
 
+function activityRecords(jobs, label, hintId) {
+  const table = activityTable([...activityColumns, 'Messages'], 'activity-table');
+  const scroll = node('div', '', 'activity-scroll detailed-activity-scroll');
+  scroll.tabIndex = 0;
+  scroll.setAttribute('role', 'region');
+  scroll.setAttribute('aria-label', label);
+  const body = table.createTBody();
+  const cards = node('div', '', 'activity-record-cards');
+  for (const job of [...jobs].sort(newestFirst)) {
+    const row = body.insertRow();
+    row.className = 'activity-row-' + (job.revoked_at || job.deleted_at ? 'revoked' : statuses[job.status]);
+    const values = activityValues(job);
+    cards.append(activityRecordCard(job, values));
+    if (job.kind === 'request' || job.is_statement) values[activityColumns.indexOf('Requested by')] = jobPerson(job, false);
+    values[activityColumns.indexOf('Assigned to')] = job.is_statement ? '—' : jobAssignees(job);
+    values[activityColumns.indexOf('Status')] = badge(job);
+    for (const value of values) row.insertCell().append(value);
+    const actions = row.insertCell();
+    actions.append(communicateButton(job));
+    if (canDelete(job)) actions.append(deleteButton(job));
+  }
+  const hint = node('p', 'Scroll across to see every column.', 'activity-scroll-hint muted');
+  hint.id = hintId;
+  scroll.setAttribute('aria-describedby', hint.id);
+  scroll.append(table);
+  return [hint, scroll, cards];
+}
+
 function detailedSheet(jobs, counts, hasNext) {
   const wrap = activitySummary(counts);
   if (jobs.length) {
-    const table = activityTable([...activityColumns, 'Messages'], 'activity-table');
-    const scroll = node('div', '', 'activity-scroll detailed-activity-scroll');
-    scroll.tabIndex = 0;
-    scroll.setAttribute('role', 'region');
-    scroll.setAttribute('aria-label', 'Activity records for current selection');
-    const body = table.createTBody();
-    const cards = node('div', '', 'activity-record-cards');
-    for (const job of [...jobs].sort(newestFirst)) {
-      const row = body.insertRow();
-      row.className = 'activity-row-' + (job.revoked_at || job.deleted_at ? 'revoked' : statuses[job.status]);
-      const values = activityValues(job);
-      cards.append(activityRecordCard(job, values));
-      if (job.kind === 'request' || job.is_statement) values[activityColumns.indexOf('Requested by')] = jobPerson(job, false);
-      values[activityColumns.indexOf('Assigned to')] = job.is_statement ? '—' : jobAssignees(job);
-      values[activityColumns.indexOf('Status')] = badge(job);
-      for (const value of values) row.insertCell().append(value);
-      row.insertCell().append(communicateButton(job));
-    }
-    const hint = node('p', 'Scroll across to see every column.', 'activity-scroll-hint muted');
-    hint.id = 'activityScrollHint';
-    scroll.setAttribute('aria-describedby', hint.id);
-    scroll.append(table);
-    wrap.append(hint, scroll, cards);
+    wrap.append(...activityRecords(jobs, 'Activity records for current selection', 'activityScrollHint'));
   } else {
     wrap.append(node('p', 'No activity for this selection.', 'empty-state'));
   }
   appendPaging(wrap, page, hasNext);
+  return wrap;
+}
+
+// Unfinished work from another date or shift must not drop out of sight.
+function otherOpenSheet(jobs) {
+  const wrap = node('section', '', 'sheet');
+  wrap.append(node('h2', 'Still open from other shifts'),
+    ...activityRecords(jobs, 'Open jobs from other shifts', 'otherOpenScrollHint'));
   return wrap;
 }
 
@@ -2487,7 +2381,7 @@ function jobsForView(query, access, role = viewRole) {
   return query;
 }
 
-async function loadOpenGlanceJobs(current) {
+async function loadOpenJobs(current) {
   const jobs = [];
   const batchSize = 200;
   let beforeId;
@@ -2506,12 +2400,10 @@ async function loadOpenGlanceJobs(current) {
 
 async function refreshActivity(current) {
   const selection = activitySelection;
-  const detailed = screen === 'details';
   const today = dateKey(new Date());
   const start = dateAt(selection.date);
   const tomorrow = dateAt(selection.date, 24);
   const recordsQuery = activityQuery(client.from('jobs').select(jobListColumns), selection);
-  if (!detailed) recordsQuery.eq('status', 'Complete').is('deleted_at', null);
   const [records, earlier, later, revoked, deleted, open, ...totals] = await Promise.all([
     recordsQuery
       .order('created_at', {ascending: false}).order('id', {ascending: false})
@@ -2526,7 +2418,7 @@ async function refreshActivity(current) {
       .not('revoked_at', 'is', null).limit(1),
     activityQuery(client.from('jobs').select('id', {count: 'exact', head: true}), selection)
       .not('deleted_at', 'is', null),
-    detailed ? {data: []} : loadOpenGlanceJobs(current),
+    loadOpenJobs(current),
     ...Object.keys(statuses).map(status =>
       activityQuery(client.from('jobs').select('id', {count: 'exact', head: true}), selection)
         .eq('status', status))
@@ -2551,7 +2443,7 @@ async function refreshActivity(current) {
     counts.Revoked = revoked.count;
   }
   counts.Complete = Math.max(0, counts.Complete - deleted.count);
-  if (detailed) counts.Deleted = deleted.count;
+  counts.Deleted = deleted.count;
   updateUnreadBadges([...records.data, ...open.data]);
   const key = JSON.stringify([today, page, records.data, open.data, counts], omitUnreadCounts);
   if (key === previousRows) return;
@@ -2559,19 +2451,20 @@ async function refreshActivity(current) {
   const jobs = records.data.slice(0, activityPageSize);
   const hasNext = records.data.length > activityPageSize;
   const focusedRecord = document.activeElement?.closest('.activity-record')?.dataset.activityRecordId;
-  const content = detailed ? [detailedSheet(jobs, counts, hasNext)] : [
-    node('h3', 'Open jobs'), sheet(open.data, today),
-    activitySummary(counts), node('h3', 'Closed jobs'), sheet(jobs, today, hasNext)
-  ];
+  const [from, to] = shifts[selection.shift].map(hour => dateAt(selection.date, hour));
+  const others = open.data.filter(job => !job.deleted_at &&
+    (new Date(job.created_at) < from || new Date(job.created_at) >= to));
+  const content = [detailedSheet(jobs, counts, hasNext)];
+  if (others.length) content.push(otherOpenSheet(others));
   const recordsPanel = get('records');
   const focused = document.activeElement;
-  const openHeading = !detailed && recordsPanel.firstElementChild;
-  const focusedDeleteRow = !detailed && recordsPanel.contains(focused) && focused.matches('.delete-job')
-    ? focused.closest('.compact-event-details') : null;
+  const focusedDelete = recordsPanel.contains(focused) ? focused.dataset.deleteJob : undefined;
+  const headingFocused = focused && focused === recordsPanel.querySelector('h2');
   recordsPanel.replaceChildren(...content);
-  if (focusedDeleteRow || focused === openHeading) {
-    focusActionTarget(focusedDeleteRow && get(focusedDeleteRow.id)?.querySelector('.delete-job'),
-      recordsPanel.firstElementChild);
+  if (headingFocused) focusActionTarget(recordsPanel.querySelector('h2'));
+  if (focusedDelete) {
+    focusActionTarget(...recordsPanel.querySelectorAll(`[data-delete-job="${focusedDelete}"]`),
+      recordsPanel.querySelector('h2'));
   }
   if (focusedRecord) recordsPanel.querySelector(`[data-activity-record-id="${focusedRecord}"] summary`)?.focus({preventScroll: true});
 }
@@ -2718,7 +2611,7 @@ async function refreshNotifications(person) {
 
 async function refresh() {
   if (!profile) return;
-  if ((screen === 'glance' || screen === 'details') && !activitySelection.manual && !pendingActivityDate) {
+  if ((screen === 'details') && !activitySelection.manual && !pendingActivityDate) {
     const next = currentSelection();
     if (next.shift !== activitySelection.shift || next.date !== activitySelection.date) selectActivity(next);
   }
@@ -2759,7 +2652,7 @@ async function refresh() {
     await refreshAudit(current);
     return;
   }
-  if (screen === 'glance' || screen === 'details') {
+  if (screen === 'details') {
     await Promise.all([refreshActivity(current), supervisorHome() ? refreshSupervisorActivity(current) : null]);
     return;
   }
@@ -2797,7 +2690,6 @@ async function refresh() {
   if (catalogState === 'shared' && controls.error) say('Could not load preview settings.');
   if (managing) return;
   if (result.error) {
-    get('dispatchDuty').disabled = !canWork() || (viewRole === 'patrol' && !patrolBuildingLink.dataset.buildingNumber);
     showQueueNotice(previousRows || get('records').querySelector('.item, .empty-state') ? 'stale' : 'error');
     if (!canWork()) {
       get('submitJob').disabled = true;
@@ -2911,7 +2803,7 @@ async function showSession(session) {
   pendingProfileRoles.clear();
   ++profileRoleRead;
   get('directory').replaceChildren();
-  for (const id of ['home','tools','drawer','profiles','recentMenu','moreDetails','auditPanel',
+  for (const id of ['home','tools','profiles','recentMenu','auditPanel',
     'manageProfile'])
     get(id).hidden = true;
   exportButton.hidden = true;
@@ -3025,7 +2917,7 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     if (!button || button.hidden || button.hasAttribute('aria-current') || viewRole !== 'operations') return;
     const page = button.dataset.page;
     if (button.hasAttribute('data-admin') && activeProfile !== 'admin') return;
-    navigate(page, ['glance', 'details'].includes(page) ? activitySelection : undefined);
+    navigate(page, page === 'details' ? activitySelection : undefined);
   };
   const navigateRecent = () => {
     if (!profile || !viewRole) return;
@@ -3036,7 +2928,6 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
   get('brandHome').onclick = returnToDefaultScreen;
   get('home').onclick = returnToDefaultScreen;
   get('recentMenu').onclick = navigateRecent;
-  get('moreDetails').onclick = () => navigate('details', activitySelection);
   get('openShiftRoster').onclick = () => navigate('roster');
   const activityFilters = get('activityFilters');
   activityFilters.onchange = event => {
@@ -3050,10 +2941,6 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
   get('activityDate').onchange = chooseActivityDate;
   get('activityDate').onclick = event => event.currentTarget.showPicker?.();
   exportButton.onclick = exportActivity;
-  get('rolesMenu').onclick = () => navigate('roles');
-  get('accountsMenu').onclick = () => navigate('accounts');
-  get('manageOptions').onclick = () => navigate('options');
-  get('auditMenu').onclick = () => navigate('audit');
   get('cancelBlock').onclick = () => { get('blockEditor').hidden = true; selectedBlock = null; };
   get('blockEditor').onsubmit = async event => {
     event.preventDefault();
@@ -3285,15 +3172,36 @@ async function accessError(error) {
   }
 }
 
-function drawer(open) {
-  get('drawer').classList.toggle('expanded', open);
-  get('drawer').querySelector('nav').inert = !open;
-  get('toggleTools').setAttribute('aria-expanded', String(open));
+let clearToolHighlight = () => {};
+
+function showManagerTools() {
+  closeMenus();
+  clearToolHighlight();
+  if (!operationsNavigation.getClientRects().length) showView('operations');
+  const tools = [...operationsNavigation.querySelectorAll('button')]
+    .filter(button => !button.hidden && ['accounts', 'roles', 'options', 'audit'].includes(button.dataset.page));
+  for (const button of tools) button.classList.add('tool-highlight');
+  operationsNavigation.scrollIntoView({block: 'start',
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+  tools[0]?.focus({preventScroll: true});
+  let timer;
+  const clear = () => {
+    clearTimeout(timer);
+    document.removeEventListener('click', clear, true);
+    for (const button of tools) button.classList.remove('tool-highlight');
+  };
+  clearToolHighlight = clear;
+  timer = setTimeout(clear, 5000);
+  // Wait until the click that opened this has finished.
+  setTimeout(() => {
+    if (clearToolHighlight === clear && tools[0]?.classList.contains('tool-highlight')) {
+      document.addEventListener('click', clear, true);
+    }
+  });
 }
 
 function closeMenus() {
   setPatrolPickerOpen(false);
-  drawer(false);
   get('profiles').open = false;
   accountMenu.open = false;
   document.querySelector('.choices')?.remove();
@@ -3393,7 +3301,7 @@ async function returnToDefaultScreen(event) {
   if (signedIn) {
     closeMenus();
     say('');
-    const selection = screen === 'glance' || screen === 'details' ? activitySelection : undefined;
+    const selection = screen === 'details' ? activitySelection : undefined;
     await showView(viewRole, undefined, selection);
     get('screen').focus();
   } else {
@@ -3813,13 +3721,7 @@ function setupAccounts() {
     showAccessScreen('accountRequested');
   }, ready);
 
-  get('tools').onclick = () => {
-    closeMenus();
-    drawer(true);
-    get('managerNavigation').querySelector('button:not([hidden])')?.focus();
-  };
-  get('toggleTools').onclick = () => drawer(!get('drawer').classList.contains('expanded'));
-  get('drawer').querySelector('nav').addEventListener('click', () => drawer(false));
+  get('tools').onclick = showManagerTools;
   document.addEventListener('pointerdown', event => {
     const inProfiles = get('profiles').contains(event.target);
     const inPatrolPicker = patrolProfilePicker.contains(event.target);
@@ -3827,7 +3729,6 @@ function setupAccounts() {
     if (!inProfiles && !inPatrolPicker && !event.target.closest('[aria-controls="patrolProfilePicker"]')) {
       setPatrolPickerOpen(false);
     }
-    if (!get('drawer').contains(event.target)) drawer(false);
     if (!event.target.closest('.approval')) document.querySelector('.choices')?.remove();
   });
   document.addEventListener('keydown', event => {
@@ -3838,11 +3739,8 @@ function setupAccounts() {
     }
     const profiles = get('profiles');
     const restoreProfileFocus = profiles.open && profiles.contains(document.activeElement);
-    const restoreToolsFocus = get('drawer').classList.contains('expanded') &&
-      get('drawer').contains(document.activeElement);
     closeMenus();
     if (restoreProfileFocus) profiles.querySelector('summary').focus();
-    if (restoreToolsFocus) get('toggleTools').focus();
   });
 }
 
@@ -3850,9 +3748,7 @@ function renderProfiles() {
   const picker = get('profiles');
   if (viewRole !== 'operations') activeProfile = viewRole;
   else if (!['admin','supervisor'].includes(activeProfile)) activeProfile = profile.role;
-  const admin = activeProfile === 'admin';
-  get('drawer').hidden = get('tools').hidden = viewRole !== 'operations';
-  get('accountsMenu').hidden = get('auditMenu').hidden = !admin;
+  get('tools').hidden = viewRole !== 'operations';
   picker.hidden = false;
   renderProfileChoices();
 }

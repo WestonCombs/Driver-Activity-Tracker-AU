@@ -385,7 +385,7 @@ header { position: sticky; top: 0; z-index: 4; align-items: center; }
 #profiles summary { font-size: 1.5rem; }
 #profiles summary::-webkit-details-marker { display: none; }
 #profiles img { width: 54px; height: 54px; object-fit: contain; }
-#profiles div, #drawer nav, .choices {
+#profiles div, .choices {
   background: var(--surface); padding: 10px; border-radius: 10px;
   box-shadow: 0 6px 25px #25154038; display: grid; gap: 6px;
 }
@@ -393,8 +393,7 @@ header { position: sticky; top: 0; z-index: 4; align-items: center; }
   position: absolute; top: calc(100% + 6px); left: 0; z-index: 1;
   width: var(--profile-menu-width); max-height: 48dvh; overflow: auto;
 }
-#profiles button:hover, #drawer nav button:hover { background: var(--accent-hover); }
-#drawer { position: fixed; left: 0; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 5; transform: translateX(-100%); transition: transform .22s; }
+#profiles button:hover { background: var(--accent-hover); }
 #profiles button.profile-unavailable {
   display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 0;
   text-align: left; background: var(--accent-tint); color: var(--muted); border-color: var(--line);
@@ -433,11 +432,6 @@ header { position: sticky; top: 0; z-index: 4; align-items: center; }
 }
 #requestProfileStatus { flex-basis: 100%; margin: 0; }
 
-#drawer.expanded { transform: translateX(0); }
-#toggleTools { position: absolute; left: 100%; bottom: 0; border-radius: 0 10px 10px 0; font-size: .875rem; padding: 8px 12px; }
-#drawer:not(.expanded) nav { visibility: hidden; }
-#drawer nav { width: min(230px, 82vw); max-height: 55vh; overflow: auto; }
-#drawer nav strong { padding: 8px; }
 #directory input { width: 21px; height: 21px; min-height: 0; accent-color: var(--accent-ink); }
 #directory { overflow: auto; padding: 10px; }
 #directory table { table-layout: auto; min-width: 600px; }
@@ -884,7 +878,7 @@ input:not([type="checkbox"],[type="radio"]), select, textarea, dialog {
   color: var(--ink);
 }
 header button, #profiles summary { border-color: currentColor; }
-#profiles button:not(.profile-unavailable), #drawer nav button,
+#profiles button:not(.profile-unavailable),
 #optionManager #addOption, #optionManager #saveOption { color: var(--on-accent); }
 [data-light-accent] #profiles summary img,
 [data-light-accent] #profiles button:not(.profile-unavailable) img { filter: brightness(.12); }
@@ -1171,9 +1165,6 @@ dialog > form { padding: 0; border: 0; box-shadow: none; }
   .activity-scroll, #directory { overscroll-behavior-inline: contain; }
   #optionManager input, #optionManager textarea, #messengerText { font-size: 1rem; }
 }
-@media (prefers-reduced-motion: reduce) {
-  #drawer { transition: none; }
-}
 
 @media (max-width: 650px) {
   .compact-table, .compact-table tbody { display: block; }
@@ -1237,37 +1228,26 @@ dialog > form { padding: 0; border: 0; box-shadow: none; }
 }
 #transportCoverageFields { padding-inline-start: 12px; border-inline-start: 2px solid var(--line); }
 
-/* Keep the mobile shortcuts outside the scrolling workspace. */
+/* The page itself scrolls on phones; the shortcut bar stays fixed below it. */
 @media (max-width: 780px) {
-  body:has(> #quickActions > :not([hidden]), > #messenger:not([hidden])) {
-    display: flex; flex-direction: column; overflow: hidden;
-    height: calc(var(--workspace-visible-height, 100dvh) + var(--workspace-viewport-top, 0px));
-    padding-top: var(--workspace-viewport-top, 0px);
-  }
   body:has(> #quickActions > :not([hidden]), > #messenger:not([hidden])) > main {
-    width: 100%; flex: 1; min-height: 0; margin-block: 0;
-    padding-block: 12px 20px; overflow-y: auto; scroll-padding-block: 100px 16px;
+    margin-block: 0; padding-block: 12px calc(84px + env(safe-area-inset-bottom));
   }
+  html:has(#quickActions > :not([hidden])) { scroll-padding-bottom: 80px; }
+  body:has(> #messenger:not([hidden])) { overflow: hidden; }
   #quickActions:has(> :not([hidden])), body:has(> #messenger:not([hidden])) > #quickActions {
-    position: relative; display: flex; flex: none; justify-content: space-between;
-    align-items: center; min-height: 61px; gap: 12px;
+    position: fixed; inset: auto 0 0; z-index: 5; display: flex; justify-content: flex-end;
+    align-items: center; min-height: 61px;
     padding: 8px max(14px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
       max(14px, env(safe-area-inset-left));
     border-top: 1px solid var(--line); background: var(--surface);
   }
   body[data-workspace-keyboard] > #quickActions:has(> :not([hidden])) { display: none; }
-  #drawer, #drawer.expanded {
-    position: relative; inset: auto; transform: none; transition: none;
-  }
-  #drawer nav {
-    position: absolute; left: 0; bottom: calc(100% + 12px);
-    border: 1px solid var(--line); box-shadow: var(--overlay-shadow);
-  }
-  #toggleTools, #messengerLaunch {
-    position: static; width: auto; height: 44px; padding: 0 14px;
+  #messengerLaunch {
+    position: static; display: inline-flex; align-items: center; gap: 8px;
+    width: auto; height: 44px; padding: 0 14px;
     border-radius: var(--control-radius); font-size: .875rem;
   }
-  #messengerLaunch { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
   #messengerLaunch svg { width: 20px; height: 20px; }
   .messenger-launch-label { display: inline; }
 }
@@ -1463,7 +1443,7 @@ dialog > form { padding: 0; border: 0; box-shadow: none; }
 .queue-empty-building { display: grid; justify-items: start; gap: 10px; }
 
 @media (max-width: 360px) {
-  main:has(header .profile-heading > #profiles:not([hidden])) { scroll-padding-block-start: 124px; }
+  html:has(header .profile-heading > #profiles:not([hidden])) { scroll-padding-top: 124px; }
   header:has(.profile-heading > #profiles:not([hidden])) {
     display: grid; grid-template-columns: max-content minmax(0, 1fr) auto;
     column-gap: 8px; row-gap: 4px; align-items: center; padding-block: 10px;

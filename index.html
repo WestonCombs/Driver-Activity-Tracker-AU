@@ -284,7 +284,6 @@
 
   <section id="workspace" aria-labelledby="screen" hidden>
     <nav id="operationsNavigation" aria-label="Operations pages" hidden>
-      <button type="button" class="secondary" data-page="glance">At a Glance</button>
       <button type="button" class="secondary" data-page="details">Activity details</button>
       <button type="button" class="secondary" data-page="roster">Shift roster</button>
       <button type="button" class="secondary" data-page="accounts" data-admin>Accounts</button>
@@ -296,7 +295,6 @@
       <button type="button" class="secondary" data-target="active" hidden>My jobs</button>
       <button type="button" class="secondary" data-target="records">Request queue</button>
       <button type="button" class="secondary" data-target="entry">Start activity</button>
-      <button type="button" class="secondary" id="dispatchDuty" data-target="duty">Report for duty</button>
     </nav>
     <p id="previewStatus" class="muted" hidden>Preview only. Job controls are disabled.</p>
     <section id="directory" class="sheet" hidden></section>
@@ -438,7 +436,6 @@
     </div>
     <button type="button" id="exportExcel" class="secondary" hidden>Export to Excel</button>
     <div id="records"></div>
-    <button type="button" id="moreDetails" hidden>View More Details</button>
     <section id="shiftRoster" hidden aria-label="Current shift staff">
       <div class="roster-overview">
         <h2 id="rosterShiftName"></h2>
@@ -465,16 +462,6 @@
   </section>
 </main>
 <div id="quickActions" role="group" aria-label="Quick actions">
-  <aside id="drawer" hidden>
-    <button id="toggleTools" aria-label="Manager tools" aria-controls="managerNavigation" aria-expanded="false">Tools</button>
-    <nav id="managerNavigation" aria-label="Manager tools" inert>
-      <strong>Manager tools</strong>
-      <button id="accountsMenu">Manage Users Accounts</button>
-      <button id="rolesMenu">Manage Account Permissions</button>
-      <button id="manageOptions">Dashboard Configuration</button>
-      <button id="auditMenu">Audit log</button>
-    </nav>
-  </aside>
   <button id="messengerLaunch" type="button" aria-label="Open messages" aria-controls="messenger" hidden>
     <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
       <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z M7 9h10M7 13h7"/>

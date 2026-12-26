@@ -186,7 +186,7 @@ async function tab(role,width,height,mobile=false) {
     await wait("document.querySelector('body.dispatch-demo h1')");
     return {...c,run,wait,click};
   }
-  const ready=role==='admin' || role==='supervisor' ? '#records .compact-table' : '#records .item';
+  const ready=role==='admin' || role==='supervisor' ? '#records .activity-table' : '#records .item';
   await wait("typeof mockRefresh === 'function' && document.querySelector("+JSON.stringify(ready)+")");
   return {...c,run,wait,click};
 }
@@ -322,17 +322,16 @@ async function main(){
   assert.deepEqual(await admin.run('fixture.adminMutations'),[['tracker_lift_block',11],['removeOption',4]]);
   console.log('PASS option removal cancel and attempted rapid reopen preserve the opener; confirmed reset focuses the new option field');
 
-  await admin.click('[data-page=glance]');
-  await admin.wait("document.querySelector('#event-details-1 .delete-job')");
-  await admin.click('[aria-controls=event-details-1]');
-  const deleteJob='#event-details-1 .delete-job';
+  await admin.click('[data-page=details]');
+  await admin.wait("document.querySelector('#records .activity-table [data-delete-job=\"1\"]')");
+  const deleteJob='#records .activity-table [data-delete-job="1"]';
   await cancelConfirmation(deleteJob);
   assert.deepEqual(await admin.run('fixture.adminMutations'),[['tracker_lift_block',11],['removeOption',4]]);
   await admin.run('fixture.keepDeletedJob=true');
   await acceptConfirmation(deleteJob,deleteJob,3);
   await admin.run('fixture.keepDeletedJob=false');
-  await acceptConfirmation(deleteJob,'#records > h3',4);
-  assert(await admin.run("!document.querySelector('#event-details-1')"));
+  await acceptConfirmation(deleteJob,'#records h2',4);
+  assert(await admin.run("!document.querySelector('#records [data-delete-job=\"1\"]')"));
   assert.deepEqual(await admin.run('fixture.adminMutations'),[
     ['tracker_lift_block',11],['removeOption',4],['delete_unfinished_job',1],['delete_unfinished_job',1]
   ]);
@@ -346,11 +345,10 @@ async function main(){
   console.log('PASS deferred overlapping Lift refresh moves focus from the mounted opener to Active blocks');
 
   await admin.run("fixture.jobs.push(fixture.newJob({id:7, title:'Overlapping synthetic job'}))");
-  await admin.click('[data-page=glance]');
-  await admin.wait("document.querySelector('#event-details-7 .delete-job')");
-  await admin.click('[aria-controls=event-details-7]');
-  await overlapConfirmation('#event-details-7 .delete-job','jobs',6,'#event-details-7 .delete-job','#records > h3');
-  assert(await admin.run("!document.querySelector('#event-details-7')"));
+  await admin.click('[data-page=details]');
+  await admin.wait("document.querySelector('#records .activity-table [data-delete-job=\"7\"]')");
+  await overlapConfirmation('#records .activity-table [data-delete-job="7"]','jobs',6,'#records .activity-table [data-delete-job="7"]','#records h2');
+  assert(await admin.run("!document.querySelector('#records [data-delete-job=\"7\"]')"));
   console.log('PASS deferred overlapping delete refresh moves focus from the mounted opener to Open jobs');
 
   await admin.click('[data-page=options]');
@@ -371,11 +369,11 @@ async function main(){
     assert.deepEqual(await supervisor.run('fixture.supervisorMutations'),[]);
     await supervisor.run("fixture.jobs[0].supervisor_session=null;mockRefresh()");
     await supervisor.run("fixture.staleClaim=document.querySelector("+JSON.stringify(claim)+")");
-    await supervisor.click('[data-page=details]');
-    await supervisor.wait("document.querySelector('#workspace').dataset.screen==='details'");
+    await supervisor.click('[data-page=options]');
+    await supervisor.wait("document.querySelector('#workspace').dataset.screen==='options'");
     await supervisor.run('fixture.staleClaim.click()');
     assert.deepEqual(await supervisor.run('fixture.supervisorMutations'),[]);
-    await supervisor.click('[data-page=glance]');
+    await supervisor.click('[data-page=details]');
     await supervisor.wait("document.querySelector("+JSON.stringify(claim)+")");
     await supervisor.click(claim);
     const finish='#supervisorRequests [data-queue-action=finish]';
