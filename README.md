@@ -13,7 +13,7 @@ AU Dispatch Hub is a static site backed by Supabase Auth and Postgres. It uses a
 | --- | --- | --- |
 | Officer | `post` | Service requests. Officers can share one login. |
 | Driver | `driver` | Claim requests and track driver activity. Drivers can share one login. |
-| Supervisor | `supervisor` | At a Glance, More Details, Excel export, dropdown management, and previews. |
+| Supervisor | `supervisor` | Activity details, Excel export, dropdown management, and previews. |
 | Admin | `admin` | Supervisor features plus Audit Log, Block session, Ban IP, and Lift block. |
 
 Assign roles in the SQL Editor. Replace the placeholders with actual Auth user IDs and omit any row you already have. In an existing project with all three original accounts, you usually need only the Admin row.
@@ -51,7 +51,7 @@ Render can continue hosting the frontend as a **Static Site**. Leave Root Direct
 
 - Sign in as Driver in two separate browser profiles or devices with the same credentials. Start separate jobs and verify each session can finish only its own job. Sign out of one profile and verify the other stays signed in. Tabs in the same browser profile share a Supabase session.
 - Sign in as Officer and submit a request. Use Settings to change the nickname. Verify the activity records show the new nickname and clicking it reveals the registered full name.
-- Sign in as Supervisor and check the landing page, More Details, Excel export, dropdown manager and Officer/Driver previews. Sign in as Admin and confirm those features plus Audit Log.
+- Sign in as Supervisor and check the Activity details landing page, Excel export, dropdown manager and Officer/Driver previews. Sign in as Admin and confirm those features plus Audit Log.
 - From an Admin session on a different public IP, block a test Driver session and verify the Driver loses app access. Lift the block, reload the Driver page, and verify access returns. Repeat with a temporary IP ban from a separate test network.
 
 The audit log associates the Supabase session IP with sign-in and records the public IP observed by the gateway for job and display-name changes. When Supabase has no session IP, the app uses the IP from the first successful app request. Sign-in audit entries appear once the browser reaches the app, and new job auditing starts after the migration. IP addresses stay in the Admin audit view and block list.
@@ -161,7 +161,7 @@ Apply [option-order.sql](supabase/option-order.sql) and deploy the updated gatew
 
 ## Enable supervisor activities
 
-Apply [supervisor-activity.sql](supabase/supervisor-activity.sql) after the building self-assignment and custom option order migrations. Deploy the gateway Worker before the frontend. Supervisors start and finish their own activities on **At a Glance**. In **Dashboard Configuration → Supervisor**, supervisors and admins can edit and reorder the actions. The migration adds **Site walkthrough** and **Shift handoff** to get started.
+Apply [supervisor-activity.sql](supabase/supervisor-activity.sql) after the building self-assignment and custom option order migrations. Deploy the gateway Worker before the frontend. Supervisors start and finish their own activities on **Activity details**. In **Dashboard Configuration → Supervisor**, supervisors and admins can edit and reorder the actions. The migration adds **Site walkthrough** and **Shift handoff** to get started.
 
 Apply [transport-messenger.sql](supabase/transport-messenger.sql) after supervisor activities. It adds **Transport individual to office** and the messenger. Deploy the updated gateway before the frontend. File sharing stores attachments up to 512 KB in Supabase.
 
@@ -170,16 +170,16 @@ Apply [job-chat-and-recent-requests.sql](supabase/job-chat-and-recent-requests.s
 
 ## Enable Supervisor assistance dispatch
 
-Apply [supervisor-assistance.sql](supabase/supervisor-assistance.sql) after the shift roster, supervisor activity, and job chat migrations. Deploy the gateway Worker, then the frontend. New **Supervisor assistance** requests appear in the **Supervisor requests** queue on **At a Glance**. The claiming supervisor can request Driver support and can request Foot Patrol / Firewatch when the officer submitted the request from a building-classified work location. Foot Patrol requests go to responders assigned to that building. The officer can track each responder from the original request, which completes after all requested roles finish.
+Apply [supervisor-assistance.sql](supabase/supervisor-assistance.sql) after the shift roster, supervisor activity, and job chat migrations. Deploy the gateway Worker, then the frontend. New **Supervisor assistance** requests appear in the **Supervisor requests** queue on **Activity details**. The claiming supervisor can request Driver support and can request Foot Patrol / Firewatch when the officer submitted the request from a building-classified work location. Foot Patrol requests go to responders assigned to that building. The officer can track each responder from the original request, which completes after all requested roles finish.
 
 ## Enable Officer request help actions
 
 Apply [officer-request-actions.sql](supabase/officer-request-actions.sql) after the Supervisor assistance and job chat migrations. Deploy `gateway/worker.js` and then the updated frontend. The blue question mark appears only on an officer's own open request cards, not in manager previews or on responder dashboards.
 
-- **Revoke Request** requires confirmation. It closes the job immediately and removes it from officer and responder queues, recent history, and the messenger list. Its original request, assignments, timestamps, and conversation are preserved for management. **At a Glance**, **More Details**, Excel exports, and the Admin audit log identify the request as revoked rather than successfully completed.
+- **Revoke Request** requires confirmation. It closes the job immediately and removes it from officer and responder queues, recent history, and the messenger list. Its original request, assignments, timestamps, and conversation are preserved for management. **Activity details**, **Activity details**, Excel exports, and the Admin audit log identify the request as revoked rather than successfully completed.
 - **Request Supervisor** adds the same job to the existing Supervisor requests queue. Original Driver/Foot Patrol routing and any claims remain intact. Completion requires the supervisor and originally requested responder(s) to finish. The help menu disables the supervisor action once requested, so repeated requests do not create duplicate jobs or claims.
 
-Apply [confirm-response.sql](supabase/confirm-response.sql) after the Officer request help actions migration, then deploy the gateway and frontend. **Confirm Response** appears first in the officer's help menu only while a Driver or Foot Patrol / Firewatch responder has an unfinished claim. The original requester confirms each active responder independently when both are assigned. The database records the actual confirmation time once per claim; dropping or replacing that claim clears only its confirmation. Finishing without confirming remains allowed, and any confirmation already made is retained when the job finishes. Managers see the timestamps in **At a Glance**, **More Details**, and Excel exports, and the Admin audit log records the confirmation event.
+Apply [confirm-response.sql](supabase/confirm-response.sql) after the Officer request help actions migration, then deploy the gateway and frontend. **Confirm Response** appears first in the officer's help menu only while a Driver or Foot Patrol / Firewatch responder has an unfinished claim. The original requester confirms each active responder independently when both are assigned. The database records the actual confirmation time once per claim; dropping or replacing that claim clears only its confirmation. Finishing without confirming remains allowed, and any confirmation already made is retained when the job finishes. Managers see the timestamps in **Activity details**, **Activity details**, and Excel exports, and the Admin audit log records the confirmation event.
 
 In staging, verify that a pending request and a supervisor-only claim have no confirmation option, that Driver and Patrol claims expose it, and that the timestamp persists through refresh and completion. Drop a confirmed claim and verify the timestamp clears; claim again (including with the same account) and verify a new confirmation is possible. For a job with two responders, test confirming and dropping each independently. Attempt an RPC using a stale claim timestamp after drop/reclaim and confirm that it is rejected. Verify no confirmation is required for completion.
 
@@ -189,7 +189,7 @@ Before production deployment, use separate officer, driver, patrol, supervisor, 
 
 Apply [glance-reports-and-job-chat.sql](supabase/glance-reports-and-job-chat.sql) after [confirm-response.sql](supabase/confirm-response.sql). Deploy the updated Cloudflare Worker, then the frontend. The Worker allows the new delete endpoint.
 
-**At a Glance** shows open jobs across all shifts and dates. Expand an open job to delete it as a supervisor or admin. The action removes it from the open queues and records who deleted it. The record and its conversation remain available in **More Details**, and in **Recent requests** and **Messages** for the involved accounts, including the person who deleted it.
+**Activity details** shows the selected shift and lists open jobs from other shifts and dates below it. Open a job card (or use the table row) to delete it as a supervisor or admin. The action removes it from the open queues and records who deleted it. The record and its conversation remain available in **Activity details**, and in **Recent requests** and **Messages** for the involved accounts, including the person who deleted it.
 
 **Report an Incident** and **Report an Observation** are available to Officers, Drivers, and Foot Patrol / Firewatch. Both require notes and go straight into the activity log. Participants can message on jobs after closure, and supervisors and admins can use **Communicate** on jobs across the dashboard.
 
@@ -243,7 +243,7 @@ Before rollout, verify in an isolated stack with synthetic accounts and jobs:
 | Officer | Service Requests and Recent requests | Work location and shift confirmation, create a request, submit a statement, report for duty, confirm a response, request Supervisor assistance, revoke a request, Communicate |
 | Driver | Driver Activity, current jobs, request queue, team jobs | Claim, drop and finish, add completion comments, start additional activity with confirmation, report for duty, submit a statement, request assistance where available, Communicate |
 | Foot Patrol / Firewatch | Building picker, patrol activity, current jobs, building-scoped queue | Assign a building, claim, drop and finish, start an activity, report for duty, submit a statement, request Driver assistance, Communicate |
-| Supervisor | At a Glance, Activity details, Shift Roster, Account Permissions, Dashboard Configuration | Review and claim Supervisor requests, request support, start and finish Supervisor activities and transport, review role requests, edit and order dashboard options, filter activity and export |
+| Supervisor | Activity details, Shift Roster, Account Permissions, Dashboard Configuration | Review and claim Supervisor requests, request support, start and finish Supervisor activities and transport, review role requests, edit and order dashboard options, filter activity and export |
 | Admin | Manager screens plus Accounts and Audit Log | Review accounts and roles, block sessions or IPs, lift blocks, delete accounts and eligible unfinished jobs; account and delete confirmations |
 | Shared task dialogs | Communicate, Driver assistance, information, duty, additional activity, work location, profile access and account review | Generic action dialog also handles completion, revoke/delete confirmations and block lifting; text and action labels follow the current task |
 | Standalone demos | Officer shift demo and Manager Shift Roster demo | Simulated shift times, location confirmation, request creation, duty and roster changes |

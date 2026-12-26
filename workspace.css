@@ -95,6 +95,11 @@
   border-color: var(--accent-line);
   box-shadow: inset 0 -2px 0 var(--accent-line);
 }
+#operationsNavigation button.tool-highlight {
+  background: var(--accent-tint);
+  outline: 3px solid var(--accent-ink);
+  outline-offset: -3px;
+}
 
 .dispatch-app #activityFilters {
   gap: 12px;
@@ -213,23 +218,22 @@
 .dispatch-demo .actions { flex-wrap: wrap; }
 
 @media (min-width: 900px) {
-  #workspace[data-screen="glance"]:has(#supervisorRequests:not([hidden])) {
+  #workspace[data-screen="details"]:has(#supervisorRequests:not([hidden])) {
     display: grid;
     align-items: start;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     column-gap: var(--page-gap);
   }
-  #workspace[data-screen="glance"]:has(#supervisorRequests:not([hidden]))
-    > :is(#operationsNavigation, #activityFilters, #records, #moreDetails) { grid-column: 1 / -1; }
-  #workspace[data-screen="glance"]:has(#supervisorRequests:not([hidden])) > #supervisorRequests {
+  #workspace[data-screen="details"]:has(#supervisorRequests:not([hidden]))
+    > :is(#operationsNavigation, #activityFilters, #records) { grid-column: 1 / -1; }
+  #workspace[data-screen="details"]:has(#supervisorRequests:not([hidden])) > #supervisorRequests {
     grid-column: 1;
     grid-row: 2;
     margin-top: 0;
   }
-  #workspace[data-screen="glance"]:has(#supervisorRequests:not([hidden])) > :is(#active:not(:empty), #entry) {
+  #workspace[data-screen="details"]:has(#supervisorRequests:not([hidden])) > :is(#active:not(:empty), #entry) {
     grid-column: 2;
     grid-row: 2;
     margin-top: 0;
   }
-  #workspace[data-screen="glance"]:has(#supervisorRequests:not([hidden])) > #moreDetails { justify-self: start; }
 }
