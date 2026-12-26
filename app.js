@@ -1,3 +1,4 @@
+import {shiftAlerts} from './shift-alerts.js';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
 import { supabaseUrl, supabasePublishableKey, trackerGatewayUrl, dispatchPushPublicKey } from './config.js';
 import { setupMessenger } from './messenger.js';
@@ -15,9 +16,11 @@ const get = id => document.getElementById(id);
 const entry = get('entry');
 const alertSound = setupAlertSound({get, currentUser: () => profile});
 const unreadBadge = setupUnreadBadge(get);
-const alerts = setupNotifications({get, currentUser: () => profile, playSound: alertSound.play});
+const alerts = setupNotifications({get, shiftSince: () => shiftsUI.active(), currentUser: () => profile, playSound: alertSound.play});
 const backgroundPush = setupBackgroundPush({get, currentUser: () => profile,
   rpc: (name, args) => client.rpc(name, args).abortSignal(AbortSignal.timeout(5000)), publicKey: dispatchPushPublicKey});
+const shiftsUI = shiftAlerts(get, () => profile, alerts,
+  (name,args) => client.rpc(name,args).abortSignal(AbortSignal.timeout(6000)), dispatchPushPublicKey);
 const dispatchNavigation = get('dispatchNavigation');
 const operationsNavigation = get('operationsNavigation');
 dispatchNavigation.onclick = event => {
@@ -2496,8 +2499,10 @@ function renderSupervisorRequests(result) {
   preserveQueueFocus([cards], () => reconcileQueue(cards, jobs, job => {
     if (!job.supervisor_session) return driverItem(job, 'Claim request', event => {
       if (!event.currentTarget?.isConnected || !supervisorHome() || !supervisorRequest(job)) return;
+      const person = profile;
       return save(() => client.rpc('update_dispatch_slot',
-        {p_id: job.id, p_role: 'supervisor', p_operation: 'claim'}), 'Request claimed.');
+        {p_id: job.id, p_role: 'supervisor', p_operation: 'claim'}), 'Request claimed.')
+        .then(ok => { if (ok && profile === person) shiftsUI.job(); return ok; });
     }, false);
     if (ownSupervisor(job) && !job.supervisor_finished_at) {
       return driverItem(job, 'Finish job', () => finishJobDialog(job), false, true);
@@ -2658,6 +2663,7 @@ async function refresh() {
     notificationBuilding = access.data.patrol_post_id;
     notificationScope++;
   }
+  void shiftsUI.load();
   void refreshNotifications(currentProfile);
   void refreshUnreadBadge(currentProfile);
   if (get('profiles').open && pendingProfileRoles.size) loadPendingProfileRoles().catch(() => {});
@@ -2764,7 +2770,12 @@ async function save(operation, success = 'Saved.') {
 
 function mutate(name, args, success) {
   if (!canWork()) return false;
-  return save(() => client.rpc(name, args), success);
+  const person = profile;
+  return save(() => client.rpc(name, args), success).then(ok => {
+    if (ok && profile === person && (args.p_operation === 'claim' || name === 'request_supervisor_support' ||
+      (name === 'officer_request_action' && args.p_action === 'supervisor'))) shiftsUI.job();
+    return ok;
+  });
 }
 
 function sessionId(session) {
@@ -2801,6 +2812,7 @@ async function showSession(session) {
   loadedSessionId = sessionId(session);
   const previousProfile = profile;
   profile = null;
+  shiftsUI.reset();
   alerts.reset(previousProfile);
   unreadBadge.reset();
   backgroundPush.reset();
@@ -3147,6 +3159,7 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
       p_driver_note: form.driverNote.value, p_patrol_note: form.patrolNote.value, p_cover_note: form.coverNote.value
     }), 'Transport job posted.') : supervisor ? save(() => client.rpc('start_supervisor_activity', job), confirmation)
       : mutate('create_job', {...job, p_view: role}, confirmation));
+    if (saved && profile === person && !statement && (role === 'post' || transport)) shiftsUI.job();
     if (saved && profile === person && viewRole === role && generation === submittedFrom + 1) {
       if (role === 'post') {
         title.value = '';
@@ -3635,7 +3648,7 @@ function setupProfileSettings() {
     showDisplaySettings(profile);
     alerts.render();
     alertSound.render();
-    void backgroundPush.render();
+    shiftsUI.render();
     showSection(settings.dataset.section);
     for (const form of nameForms) {
       const input = form.elements[form.dataset.name];

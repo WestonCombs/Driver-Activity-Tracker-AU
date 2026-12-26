@@ -10,7 +10,7 @@ export function canReceive(user, type) {
 }
 export const notificationWindowMs = 10 * 60 * 1000;
 
-export function setupNotifications({get, currentUser, playSound = () => {}}) {
+export function setupNotifications({get, shiftSince, currentUser, playSound = () => {}}) {
   const controls = get('notificationControls');
   const status = get('notificationStatus');
   const permission = get('notificationPermission');
@@ -152,6 +152,7 @@ export function setupNotifications({get, currentUser, playSound = () => {}}) {
       user && (fallbackAccessDenied || Object.keys(types).some(type => fallbackRevocations.has(intentKey(user, type)) &&
         cachedFallback(user, type) === undefined)) ? 'Alert preferences could not be verified. Alerts are paused in this tab.' :
       !navigator.locks ? 'This browser does not support dispatch alerts.' :
+      shiftSince ? '' :
       !available ? 'In-app alerts are available. Browser alerts require a supported browser and a secure connection.' :
       Notification.permission === 'granted' ? 'Browser permission granted. Choose which alerts to receive.' :
       Notification.permission === 'denied' ? 'Browser alerts are blocked. You can change permission in browser settings. In-app alerts are available.' :
@@ -341,9 +342,12 @@ export function setupNotifications({get, currentUser, playSound = () => {}}) {
     const session = sessionRevision;
     const fallback = await verifiedFallback(user, type);
     const initial = preference(user, type, fallback);
-    const since = optedInAt(initial);
+    const shift = shiftSince?.();
+    if (shiftSince && !shift) return;
+    const since = Math.max(optedInAt(initial), shift || 0);
+    if (!optedInAt(initial)) return;
     if (!since) return;
-    const eligible = () => sessionRevision === session && preferenceRevisions[type] === revision &&
+    const eligible = () => (!shiftSince || shiftSince() === shift) && sessionRevision === session && preferenceRevisions[type] === revision &&
       !pending.has(preferenceKey) && !optOutFailed(user, type) && valid() && canReceive(user, type) &&
       consentId(preference(user, type, cachedFallback(user, type))) === consentId(initial);
     if (!eligible()) return;
@@ -360,7 +364,7 @@ export function setupNotifications({get, currentUser, playSound = () => {}}) {
     if (!candidates.length || !eligible()) return;
 
     let registration;
-    if (document.hidden && browserAvailable() && Notification.permission === 'granted') {
+    if (!shiftSince && document.hidden && browserAvailable() && Notification.permission === 'granted') {
       try {
         worker ??= navigator.serviceWorker.register('./notification-worker.js').catch(error => {
           worker = undefined;

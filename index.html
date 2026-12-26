@@ -4,11 +4,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AU Dispatch Hub</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/post.png">
+<link rel="apple-touch-icon" href="icons/hub-180.png">
 <script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="workspace.css">
 <body class="dispatch-app">
+<dialog id="shiftDialog" aria-labelledby="shiftHeading">
+<h2 id="shiftHeading"></h2><p id="shiftQuestion"></p>
+<div class="shiftCard"><div class="shiftPicker">
+<button id="shiftBack" aria-label="Previous shift">‹</button>
+<div aria-live="polite"><strong id="shiftName"></strong><div id="shiftTime"></div></div>
+<button id="shiftNext" aria-label="Next shift">›</button></div>
+<p id="shiftExpiry"></p></div>
+<button id="shiftYes">Yes, Enable Notifications</button>
+<button id="shiftNo" class="secondary">Not Now</button></dialog>
+<dialog id="setupHelp" aria-labelledby="setupTitle"><h2 id="setupTitle"></h2>
+<div id="iosGuide"><p>Safari lets you use Dispatch Hub in a tab. For alerts when it’s closed, install it on your Home Screen (iOS 16.4 or later).</p>
+<ol><li>Open Dispatch Hub in Safari and tap Share.</li><li>Choose Add to Home Screen.</li><li>Turn on Open as Web App if shown, then tap Add.</li></ol></div>
+<div id="androidGuide"><p>Chrome can receive alerts without installation. Installing adds an icon and opens Dispatch Hub in its own window without the address bar.</p>
+<ol><li>Open Dispatch Hub in Chrome and tap ⋮.</li><li>Choose Add to Home screen or Install app.</li><li>Tap Install to confirm.</li></ol></div>
+<p>Open the installed web app (PWA) from its icon. In Settings → Notifications, select your alerts, turn on Device Notifications and tap Allow. Approve each shift to receive alerts until it ends.</p>
+<form method="dialog"><button>Done</button></form></dialog>
 <main>
   <header>
     <div class="profile-heading">
@@ -223,27 +239,24 @@
     </div>
     <section class="sheet" id="profileNotifications" aria-labelledby="notificationHeading">
       <h2 id="notificationHeading">Notifications</h2>
-      <p class="muted">Alerts are off by default. Your choices apply to this account in this browser while Dispatch Hub is open.</p>
-      <fieldset id="notificationControls">
-        <legend>Alert types</legend>
-        <label><input type="checkbox" value="requests" aria-labelledby="requestAlertLabel" aria-describedby="requestAlertHelp"><span><strong id="requestAlertLabel">Job requests</strong><small id="requestAlertHelp">For eligible Driver, Foot Patrol / Firewatch and Supervisor queues.</small></span></label>
-        <label><input type="checkbox" value="messages" aria-labelledby="messageAlertLabel" aria-describedby="messageAlertHelp"><span><strong id="messageAlertLabel">Job conversations</strong><small id="messageAlertHelp">When someone sends a message on a job you requested or are assigned to.</small></span></label>
+
+      <div class="shiftCard"><strong id="shiftStatus"></strong>
+        <p>Notifications stop at the end of your selected shift. Each shift requires your approval.</p>
+        <button id="shiftAction" type="button" hidden>Enable for this shift</button>
+      </div>
+      <fieldset id="notificationControls"><legend>Notify me about</legend>
+        <label>Job Requests<input role="switch" type="checkbox" value="requests"></label>
+        <label>Communicate Messages<input role="switch" type="checkbox" value="messages"></label>
       </fieldset>
-      <p id="notificationStatus" class="muted" role="status"></p>
-      <button type="button" id="notificationPermission" class="secondary">Allow browser alerts</button>
-      <fieldset>
-        <legend>In-app sound</legend>
-        <label><input type="checkbox" id="notificationSound"><span><strong>Play a notification sound</strong><small>Play a short sound when an opted-in alert appears inside Dispatch Hub.</small></span></label>
+      <fieldset><legend>Delivery</legend>
+        <label>In-app Sound<input role="switch" type="checkbox" id="notificationSound"></label>
+        <label>Device Notifications<input role="switch" type="checkbox" id="deviceAlerts"></label>
       </fieldset>
-      <fieldset id="pushSettings">
-        <legend>Background notifications (Web Push)</legend>
-        <p class="muted">Receive alerts on this device even when Dispatch Hub is closed. Choose background alert types and save them separately from the in-app alerts above. Turn off background notifications to disable both. Supported browsers may require an installed home-screen app and notification permission.</p>
-        <label><input type="checkbox" id="pushRequests"><span>Job requests</span></label>
-        <label><input type="checkbox" id="pushMessages"><span>Job conversations</span></label>
-        <button type="button" id="pushSave" class="secondary" disabled>Enable background notifications</button>
-        <button type="button" id="pushDisable" class="secondary" disabled>Turn off background notifications</button>
-        <p id="pushStatus" class="muted" role="status">Checking availability…</p>
-      </fieldset>
+      <p id="notificationStatus" role="status"></p><p id="deviceStatus" role="status"></p>
+      <h3>Notification setup</h3>
+      <button type="button" class="secondary" id="iphoneHelp">iPhone Setup</button>
+      <button type="button" class="secondary" id="androidHelp">Android Setup</button>
+      <div hidden><button id="notificationPermission"></button><input id="pushRequests"><input id="pushMessages"><button id="pushSave"></button><button id="pushDisable"></button><p id="pushStatus"></p></div>
     </section>
     <div id="profileSignIn">
       <section class="sheet" aria-labelledby="profilePasswordHeading">

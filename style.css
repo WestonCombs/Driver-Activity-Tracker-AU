@@ -1587,3 +1587,16 @@ main > header {
   #workspace :is(#records, #active, #otherJobs) > h3 { margin-bottom: 8px; }
   #workspace .item { padding: 13px; }
 }
+
+.shiftCard {background:var(--accent-tint);padding:16px;border-radius:14px;margin:16px 0}
+.shiftPicker {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.shiftPicker button {font-size:24px;padding:4px 12px}
+#shiftDialog,#setupHelp {width:min(94vw,420px);background:var(--surface);color:var(--ink);padding:22px;border:0;border-radius:18px;max-height:90dvh;overflow:auto}
+#shiftDialog {text-align:center}
+#shiftDialog > button,#setupHelp button {width:100%;margin-top:8px}
+#setupHelp li {margin:12px 0}
+#profileNotifications fieldset label {display:flex;justify-content:space-between;align-items:center;min-height:48px}
+#profileNotifications fieldset input[role=switch] {appearance:none;width:44px;height:26px;border:0;border-radius:18px;background:var(--input-line);padding:3px;cursor:pointer}
+#profileNotifications input[role=switch]::before {content:"";display:block;width:20px;height:20px;border-radius:50%;background:white}
+#profileNotifications fieldset input[role=switch]:checked {background:var(--accent)}
+#profileNotifications input[role=switch]:checked::before {transform:translateX(18px)}

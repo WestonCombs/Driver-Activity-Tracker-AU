@@ -110,7 +110,7 @@ test('permission denied cannot create a push subscription or save server consent
   assert.equal(f.counts().subscribes,0); assert.equal(f.calls.length,0);
 });
 
-const delivery={endpoint:'https://fcm.googleapis.com/fcm/send/synthetic',user_id:'11111111-1111-1111-1111-111111111111',keys:{p256dh:'A'.repeat(87),auth:'B'.repeat(22)}};
+const delivery={expires:Date.now()+3600000,endpoint:'https://fcm.googleapis.com/fcm/send/synthetic',user_id:'11111111-1111-1111-1111-111111111111',keys:{p256dh:'A'.repeat(87),auth:'B'.repeat(22)}};
 test('sender rechecks eligibility, groups notifications, skips unsafe endpoints, and removes expired subscriptions',async()=>{
   const calls=[], sent=[];
   const claimed=[{subscription_id:1,kind:'messages',event_id:'read'}, {subscription_id:1,kind:'messages',event_id:'fresh'},
@@ -130,7 +130,7 @@ test('sender rechecks eligibility, groups notifications, skips unsafe endpoints,
     if(sub.endpoint.endsWith('expired')) throw Object.assign(new Error('synthetic expired'),{statusCode:410});
   }});
   assert.deepEqual(result,{claimed:5,sent:1,skipped:2,expired:1,failed:0});
-  assert.equal(sent.length,2); assert.deepEqual(Object.keys(sent[0][1]).sort(),['tag','type']);
+  assert.equal(sent.length,2); assert.deepEqual(Object.keys(sent[0][1]).sort(),['expires','tag','type']);
   assert.equal(calls.at(-1)[0],'expire_dispatch_push');
   for(const url of ['http://fcm.googleapis.com/fcm/send/1','https://fcm.googleapis.com.evil.invalid/x','https://user@fcm.googleapis.com/x','https://fcm.googleapis.com:8080/x','https://localhost/x']) assert.equal(safeEndpoint(url),false);
 });
@@ -142,7 +142,9 @@ test('worker uses only generic known payload types and reopens app when closed',
   vm.runInNewContext(await readFile(new URL('../notification-worker.js',import.meta.url),'utf8'),{self,URL});
   let done;
   const push=data=>{handlers.push({data:{json:()=>data},waitUntil:p=>done=p});return done;};
-  await push({type:'messages',tag:'dispatch-messages:'+delivery.user_id,text:'private content'});
+  await push({expires:Date.now()-1,type:'messages',tag:'dispatch-messages:'+delivery.user_id});
+  assert.equal(shown.length,0);
+  await push({expires:delivery.expires,type:'messages',tag:'dispatch-messages:'+delivery.user_id,text:'private content'});
   assert.equal(shown.length,1); assert.equal(shown[0][1].body,'There is new activity in a job conversation.');
   await push({type:'unknown',tag:'x'}); assert.equal(shown.length,1);
   handlers.notificationclick({notification:{close(){}},waitUntil:p=>done=p}); await done;
