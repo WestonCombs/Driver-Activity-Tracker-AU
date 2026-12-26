@@ -3,6 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AU Dispatch Hub</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/post.png">
 <script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="workspace.css">
@@ -224,11 +226,24 @@
       <p class="muted">Alerts are off by default. Your choices apply to this account in this browser while Dispatch Hub is open.</p>
       <fieldset id="notificationControls">
         <legend>Alert types</legend>
-        <label><input type="checkbox" value="requests" aria-labelledby="requestAlertLabel" aria-describedby="requestAlertHelp"><span><strong id="requestAlertLabel">Job requests</strong><small id="requestAlertHelp">For eligible Driver and Foot Patrol / Firewatch queues.</small></span></label>
+        <label><input type="checkbox" value="requests" aria-labelledby="requestAlertLabel" aria-describedby="requestAlertHelp"><span><strong id="requestAlertLabel">Job requests</strong><small id="requestAlertHelp">For eligible Driver, Foot Patrol / Firewatch and Supervisor queues.</small></span></label>
         <label><input type="checkbox" value="messages" aria-labelledby="messageAlertLabel" aria-describedby="messageAlertHelp"><span><strong id="messageAlertLabel">Job conversations</strong><small id="messageAlertHelp">When someone sends a message on a job you requested or are assigned to.</small></span></label>
       </fieldset>
       <p id="notificationStatus" class="muted" role="status"></p>
       <button type="button" id="notificationPermission" class="secondary">Allow browser alerts</button>
+      <fieldset>
+        <legend>In-app sound</legend>
+        <label><input type="checkbox" id="notificationSound"><span><strong>Play a notification sound</strong><small>Play a short sound when an opted-in alert appears inside Dispatch Hub.</small></span></label>
+      </fieldset>
+      <fieldset id="pushSettings">
+        <legend>Background notifications (Web Push)</legend>
+        <p class="muted">Receive alerts on this device even when Dispatch Hub is closed. Choose background alert types and save them separately from the in-app alerts above. Turn off background notifications to disable both. Supported browsers may require an installed home-screen app and notification permission.</p>
+        <label><input type="checkbox" id="pushRequests"><span>Job requests</span></label>
+        <label><input type="checkbox" id="pushMessages"><span>Job conversations</span></label>
+        <button type="button" id="pushSave" class="secondary" disabled>Enable background notifications</button>
+        <button type="button" id="pushDisable" class="secondary" disabled>Turn off background notifications</button>
+        <p id="pushStatus" class="muted" role="status">Checking availability…</p>
+      </fieldset>
     </section>
     <div id="profileSignIn">
       <section class="sheet" aria-labelledby="profilePasswordHeading">
@@ -467,6 +482,7 @@
       <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z M7 9h10M7 13h7"/>
     </svg>
     <span class="messenger-launch-label" aria-hidden="true">Messages</span>
+    <span id="messengerUnreadBadge" class="messenger-unread-badge" aria-hidden="true" hidden></span>
   </button>
 </div>
 <section id="messenger" aria-labelledby="messengerHeading" hidden>

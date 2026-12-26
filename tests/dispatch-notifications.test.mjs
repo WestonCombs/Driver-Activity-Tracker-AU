@@ -75,7 +75,8 @@ function browser(t, hidden = true) {
   };
   const controls = get('notificationControls');
   controls.querySelectorAll = () => [requests, messages];
-  const setup = () => setupNotifications({get, currentUser: () => current});
+  const sounds = [];
+  const setup = () => setupNotifications({get, currentUser: () => current, playSound: person => sounds.push(person.id)});
   const alerts = setup();
   const idle = async () => { while (locks.size) await Promise.all(locks.values()); };
   async function toggle(input, checked) {
@@ -83,11 +84,27 @@ function browser(t, hidden = true) {
     controls.onchange({target: input});
     await idle();
   }
-  return {user, preferences, store, shown, posts, ready, registering, requests, messages,
+  return {user, preferences, store, shown, posts, sounds, ready, registering, requests, messages,
     alerts, idle, toggle, setup, get, listeners, registration, switchAccount: account => { current = account; }};
 }
 
 const event = id => ({event_id: id, occurred_at: new Date().toISOString()});
+
+test('supervisor opts in to both types and each fresh visible alert invokes sound once', async t => {
+  const b = browser(t, false);
+  b.user.role = 'supervisor'; b.user.roles = ['supervisor'];
+  assert.equal(b.alerts.enabled(b.user,'requests'),false);
+  await b.toggle(b.requests,true);
+  await b.toggle(b.messages,true);
+  const request=event('supervisor-request'), message=event('supervisor-message');
+  await b.alerts.deliver(b.user,'requests',async()=>[request],()=>true);
+  await b.alerts.deliver(b.user,'messages',async()=>[message],()=>true);
+  await b.alerts.deliver(b.user,'messages',async()=>[message],()=>true);
+  assert.equal(b.sounds.length,2);
+  await b.toggle(b.messages,false);
+  await b.alerts.deliver(b.user,'messages',async()=>[event('new')],()=>true);
+  assert.equal(b.sounds.length,2);
+});
 
 test('a hidden tab without browser permission leaves the event for a visible tab', async t => {
   const b = browser(t);
@@ -307,7 +324,8 @@ test('gateway serves all three rollout RPCs through the existing authenticated P
   }};
   const gateway = vm.runInNewContext(source.replace('export default', 'gateway ='), context);
   const env = {APP_ORIGIN: 'https://synthetic.invalid', SUPABASE_URL: 'https://upstream.invalid', GATEWAY_SECRET: 'fixture'};
-  for (const rpc of ['dispatch_request_alerts', 'dispatch_message_alerts', 'send_dispatch_message']) {
+  for (const rpc of ['dispatch_request_alerts', 'dispatch_message_alerts', 'send_dispatch_message',
+    'dispatch_communicate_unread', 'dispatch_push_preferences', 'save_dispatch_push', 'remove_dispatch_push']) {
     const body = JSON.stringify(rpc === 'send_dispatch_message'
       ? {p_id: 42, p_body: 'Synthetic message', p_private: false}
       : {});
@@ -338,7 +356,12 @@ test('gateway serves all three rollout RPCs through the existing authenticated P
     assert.equal(call.options.headers.get('x-tracker-gateway'), env.GATEWAY_SECRET);
     assert.equal(call.options.headers.get('x-tracker-ip'), '192.0.2.1');
   }
-  assert.equal(calls.length, 3);
+  for (const rpc of ['claim_dispatch_push', 'dispatch_push_delivery', 'expire_dispatch_push']) {
+    const request = {url: env.APP_ORIGIN + '/rest/v1/rpc/' + rpc, method: 'POST',
+      headers: new Headers({Origin: env.APP_ORIGIN})};
+    assert.equal((await gateway.fetch(request, env)).status,404);
+  }
+  assert.equal(calls.length, 7);
 });
 
 test('opt-out and sign-out close alerts only for the affected account', async t => {

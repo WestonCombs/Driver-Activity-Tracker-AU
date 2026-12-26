@@ -1,7 +1,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
-import { supabaseUrl, supabasePublishableKey, trackerGatewayUrl } from './config.js';
+import { supabaseUrl, supabasePublishableKey, trackerGatewayUrl, dispatchPushPublicKey } from './config.js';
 import { setupMessenger } from './messenger.js';
 import { setupNotifications } from './notifications.js';
+import { setupUnreadBadge, setupAlertSound, setupBackgroundPush } from './notification-extras.js';
 
 const views = { post: 'Officer', driver: 'Driver', patrol: 'Foot Patrol / Firewatch', supervisor: 'Supervisor', admin: 'Admin' };
 const screens = { post: 'Service Requests', driver: 'Driver Activity', patrol: 'Foot Patrol / Firewatch Activity', 
@@ -12,7 +13,11 @@ const activityColumns = ['ID', 'Type', 'Requested by', 'Location', 'Service / Ac
 const newestFirst = (a, b) => new Date(b.created_at) - new Date(a.created_at) || b.id - a.id;
 const get = id => document.getElementById(id);
 const entry = get('entry');
-const alerts = setupNotifications({get, currentUser: () => profile});
+const alertSound = setupAlertSound({get, currentUser: () => profile});
+const unreadBadge = setupUnreadBadge(get);
+const alerts = setupNotifications({get, currentUser: () => profile, playSound: alertSound.play});
+const backgroundPush = setupBackgroundPush({get, currentUser: () => profile,
+  rpc: (name, args) => client.rpc(name, args).abortSignal(AbortSignal.timeout(5000)), publicKey: dispatchPushPublicKey});
 const dispatchNavigation = get('dispatchNavigation');
 const operationsNavigation = get('operationsNavigation');
 dispatchNavigation.onclick = event => {
@@ -108,7 +113,8 @@ function selectActivity(selection) {
   get('records').replaceChildren();
 }
 let client, profile, busy = false, generation = 0, previousRows = '';
-const resetMessenger = setupMessenger((name,args) => client.rpc(name,args), openCompletedJob);
+const resetMessenger = setupMessenger((name,args) => client.rpc(name,args), openCompletedJob,
+  () => { if (profile) void refreshUnreadBadge(profile); });
 let viewRole, screen, catalog = [], catalogKey = '', operatorMultiUserControls = false;
 let catalogState;
 let auditPage = 0;
@@ -1463,6 +1469,7 @@ async function markMessagesRead(current) {
     if (!error && conversation === current && communicationDialog.open) {
       current.readThrough = through;
       if (through === current.latest) updateUnreadBadges([{id: current.job.id, unread_job_messages: 0}]);
+      if (profile) void refreshUnreadBadge(profile);
     }
   } finally { current.reading = false; }
 }
@@ -2586,6 +2593,16 @@ async function chooseActivityDate(event) {
 let notificationPoll;
 let notificationScope = 0;
 let notificationBuilding;
+let badgePoll;
+async function refreshUnreadBadge(person) {
+  if (badgePoll === person) return;
+  badgePoll = person;
+  try {
+    const {data, error} = await client.rpc('dispatch_communicate_unread').abortSignal(AbortSignal.timeout(5000));
+    if (!error && profile === person) unreadBadge.set(data);
+  } catch { /* Keep the last verified count on transient errors. */ }
+  finally { if (badgePoll === person) badgePoll = undefined; }
+}
 
 async function refreshNotifications(person) {
   const wantsRequests = alerts.enabled(person, 'requests');
@@ -2642,6 +2659,7 @@ async function refresh() {
     notificationScope++;
   }
   void refreshNotifications(currentProfile);
+  void refreshUnreadBadge(currentProfile);
   if (get('profiles').open && pendingProfileRoles.size) loadPendingProfileRoles().catch(() => {});
   if (!screen || !viewRole) return;
   if (screen === 'profile') return;
@@ -2784,6 +2802,8 @@ async function showSession(session) {
   const previousProfile = profile;
   profile = null;
   alerts.reset(previousProfile);
+  unreadBadge.reset();
+  backgroundPush.reset();
   viewRole = null;
   screen = null;
   profileReturn = null;
@@ -2873,6 +2893,7 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     logout.disabled = true;
     logout.textContent = 'Signing out…';
     try {
+      await backgroundPush.turnOff(profile).catch(() => false);
       const {error} = await client.auth.signOut({scope: 'local'});
       if (error) say(error.message);
       else {
@@ -3613,6 +3634,8 @@ function setupProfileSettings() {
     get('home').hidden = false;
     showDisplaySettings(profile);
     alerts.render();
+    alertSound.render();
+    void backgroundPush.render();
     showSection(settings.dataset.section);
     for (const form of nameForms) {
       const input = form.elements[form.dataset.name];

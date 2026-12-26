@@ -91,6 +91,7 @@ export function createClient() {
     from: table => new Query(table),
     auth:{onAuthStateChange:cb=>queueMicrotask(()=>cb('INITIAL_SESSION',{}))},
     rpc(name,args={}) {
+      if(name==='dispatch_communicate_unread') return {abortSignal:()=>result(fixture.unreadCommunicate||0)};
       if(name==='tracker_session') return result(fixture.account);
       if(name==='account_status') return result({roles:[role],patrol_post_id:fixture.patrolPost});
       if(name==='dispatch_messenger') return result(args.p_action==='flags'?{direct:false,files:false}:[]);
@@ -118,15 +119,15 @@ export function createClient() {
   };
 }
 `;
-const files=new Set(['index.html','shift-roster-demo.html','app.js','theme.js','style.css','workspace.css','messenger.js','notifications.js']);
-const ext={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png'};
+const files=new Set(['index.html','shift-roster-demo.html','app.js','theme.js','style.css','workspace.css','messenger.js','notifications.js','notification-extras.js','manifest.webmanifest']);
+const ext={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webmanifest':'application/manifest+json'};
 const server=http.createServer((req,res)=>{
   const file=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'");
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Type',ext[path.extname(file)]||'text/plain');
   if(file==='mock.js') return res.end(mock);
-  if(file==='config.js') return res.end("export const supabaseUrl='http://127.0.0.1', supabasePublishableKey='fixture', trackerGatewayUrl='http://127.0.0.1';");
+  if(file==='config.js') return res.end("export const supabaseUrl='http://127.0.0.1', supabasePublishableKey='fixture', trackerGatewayUrl='http://127.0.0.1', dispatchPushPublicKey='';");
   if(!files.has(file) && !/^icons\/[a-z-]+\.png$/.test(file)){res.statusCode=404;return res.end();}
   let data=fs.readFileSync(path.join(root,file));
   if(file==='app.js'){
@@ -361,6 +362,17 @@ async function main(){
   for(const width of [390,1440]){
     const supervisor=await tab('supervisor',width,900,width===390);
     await supervisor.send('Page.bringToFront');
+    await supervisor.wait("document.querySelector('#messengerUnreadBadge').hidden");
+    await supervisor.run("fixture.unreadCommunicate=20;mockRefresh()");
+    await supervisor.wait("document.querySelector('#messengerUnreadBadge').textContent==='20'");
+    await supervisor.run("fixture.unreadCommunicate=21;mockRefresh()");
+    await supervisor.wait("document.querySelector('#messengerUnreadBadge').textContent==='20+'");
+    assert(await supervisor.run("document.querySelector('#messengerUnreadBadge').classList.contains('pulse') && document.querySelector('#messengerLaunch').getAttribute('aria-label').includes('21 unread')"));
+    await supervisor.run("fixture.unreadCommunicate=1;mockRefresh()");
+    await supervisor.wait("document.querySelector('#messengerUnreadBadge').textContent==='1'");
+    await supervisor.run("fixture.unreadCommunicate=0;mockRefresh()");
+    await supervisor.wait("document.querySelector('#messengerUnreadBadge').hidden");
+    console.log('PASS Supervisor '+width+'px: actual unread badge, cap, pulse and clearing');
     const claim='#supervisorRequests [data-queue-action=claim]';
     await supervisor.wait("document.querySelector("+JSON.stringify(claim)+")");
     await supervisor.run("fixture.staleClaim=document.querySelector("+JSON.stringify(claim)+"); fixture.jobs[0].supervisor_session='other-synthetic-session';mockRefresh()");

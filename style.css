@@ -1018,6 +1018,15 @@ header button, #profiles summary { border-color: currentColor; }
 #messengerJobLink { min-width: 0; border: 0; text-align: left; text-decoration: underline; font-weight: 700; }
 #messengerLaunch svg, #messengerNew svg { vertical-align: middle; }
 .messenger-launch-label { display: none; }
+.messenger-unread-badge {
+  position: absolute; top: -5px; right: -5px; min-width: 22px; height: 22px;
+  padding: 0 5px; border-radius: 999px; background: #c82038; color: #fff;
+  border: 2px solid var(--surface); font-size: 12px; font-weight: 700;
+  line-height: 18px; text-align: center; pointer-events: none;
+}
+.messenger-unread-badge.pulse { animation: message-badge-pulse .42s ease-in-out; }
+@keyframes message-badge-pulse { 0%,100% { transform: scale(1); } 45% { transform: scale(1.38); } }
+@media (prefers-reduced-motion: reduce) { .messenger-unread-badge.pulse { animation: none; } }
 #messengerBar button { background: transparent; color: inherit; }
 #messengerBar button:not(#messengerJobLink) { flex: none; width: 44px; padding: 0; display: grid; place-items: center; }
 #messengerBar :is(#messengerBack, #messengerMinimize) {
@@ -1244,7 +1253,7 @@ dialog > form { padding: 0; border: 0; box-shadow: none; }
   }
   body[data-workspace-keyboard] > #quickActions:has(> :not([hidden])) { display: none; }
   #messengerLaunch {
-    position: static; display: inline-flex; align-items: center; gap: 8px;
+    position: relative; display: inline-flex; align-items: center; gap: 8px;
     width: auto; height: 44px; padding: 0 14px;
     border-radius: var(--control-radius); font-size: .875rem;
   }
@@ -1520,16 +1529,19 @@ main > header {
 #profileSettings:not([data-section="notifications"]) #profileNotifications,
 #profileSettings:is([data-section="signin"],[data-section="notifications"]) .profile-display-layout { display: none; }
 #profileSettings .profile-display-layout { grid-template-columns: minmax(0, 1fr); }
-#notificationControls {
+#profileNotifications fieldset {
   min-width: 0; margin: 0; padding: 0; border: 0;
 }
-#notificationControls legend { font-weight: 650; margin-bottom: 6px; }
-#notificationControls label {
+#profileNotifications fieldset:not(#notificationControls) { margin-top: 24px; }
+#profileNotifications fieldset legend { font-weight: 650; margin-bottom: 6px; }
+#profileNotifications fieldset label {
   display: flex; align-items: center; gap: 12px; min-height: 54px;
   margin: 0; padding: 8px 0; border-block-end: 1px solid var(--line);
 }
-#notificationControls input { width: 20px; min-height: 20px; margin: 0; flex: none; accent-color: var(--accent); }
-#notificationControls small { display: block; color: var(--muted); }
+#profileNotifications fieldset input { width: 20px; min-height: 20px; margin: 0; flex: none; accent-color: var(--accent); }
+#profileNotifications fieldset small { display: block; color: var(--muted); }
+#pushSettings button { margin: 10px 6px 0 0; white-space: normal; }
+#pushStatus { margin-bottom: 0; }
 @media (min-width: 800px) {
   #workspace:is([data-screen="post"], [data-screen="driver"], [data-screen="patrol"])
     :is(#active, #records) > .item { max-width: none; }

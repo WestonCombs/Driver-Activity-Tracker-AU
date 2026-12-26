@@ -1,4 +1,4 @@
-export function setupMessenger(rpc, openCompletedJob) {
+export function setupMessenger(rpc, openCompletedJob, onRead = () => {}) {
   const get = name => document.getElementById('messenger' + name);
   const panel = document.getElementById('messenger');
   const content = get('Content');
@@ -196,6 +196,13 @@ export function setupMessenger(rpc, openCompletedJob) {
           content.append(bubble);
         }
         content.scrollTop = content.scrollHeight;
+        if (thread.job && !document.hidden && revision === current) {
+          const through = chat.reduce((latest, item) => Math.max(latest, Number(item.comment_id) || 0), 0);
+          if (through) {
+            const {error} = await rpc('read_job_messages', {p_id:thread.id, p_through:through});
+            if (!error && revision === current) onRead();
+          }
+        }
         if (!messages.length) {
           content.append(make('p', thread.job ? 'No messages for this job.' : 'No messages yet.', 'messenger-empty'));
         }
