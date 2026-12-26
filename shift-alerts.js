@@ -18,14 +18,23 @@ export function periods(now) {
     const start=(base+8*offset)*hour;
     const from=instant(start),until=instant(start+8*hour);
     const index=[6,14,22].indexOf(new Date(start).getUTCHours());
-    return {start:+from,end:+until,name:['1st Shift','2nd Shift','3rd Shift'][index],
-      time:['6 AM – 2 PM','2 PM – 10 PM','10 PM – 6 AM'][index],
+    return {start:+from,end:+until,label:['Morning Shift','Afternoon Shift','Night Shift'][index],name:['1st Shift','2nd Shift','3rd Shift'][index],
+      time:['6:00 AM – 2:00 PM','2:00 PM – 10:00 PM','10:00 PM – 6:00 AM'][index],
       eligible:now>=+from-hour && now<+until};
   });
 }
-export function shouldAsk(state,now,job,enabled) {
-  if (!enabled || state.end>now || state.pause>now) return false;
-  return job || !state.end || state.end<periods(now)[1].start;
+export function shouldAsk(state,now,requestOrClaim,enabled) {
+  return Boolean(requestOrClaim && enabled && !(state.end>now) && !(state.pause>now));
+}
+
+// A transport activity alone (even with a coverage note) is not a dispatch request.
+// Match the server's request-kind classification and exclude statements.
+export function isShiftTrigger(name,args={}) {
+  return name==='update_dispatch_slot' && args.p_operation==='claim' ||
+    name==='create_job' && args.p_view==='post' && !args.isStatement ||
+    name==='start_transport' && (args.p_driver===true || args.p_patrol===true) ||
+    name==='request_driver_assistance' || name==='request_supervisor_support' ||
+    name==='officer_request_action' && args.p_action==='supervisor';
 }
 export function shiftAlerts(get,user,alerts,rpc,key) {
   const dialog=get('shiftDialog'), device=get('deviceAlerts'), status=get('deviceStatus');
@@ -38,14 +47,19 @@ export function shiftAlerts(get,user,alerts,rpc,key) {
     try {return JSON.parse(localStorage.getItem(id())) || {};} catch {return {};}
   }
   function active() {const s=state(); return s.since>0 && s.since<=Date.now() && s.end>Date.now()?s.since:0;}
+  const endTime=t=>new Date(t).toLocaleTimeString('en-US',{timeZone,hour:'numeric',minute:'2-digit'});
+  const day=new Intl.DateTimeFormat('en-US',{timeZone,dateStyle:'short'});
+  const expiry=t=>(day.format(t)===day.format(Date.now())?'today':'tomorrow')+' at '+endTime(t);
   const format=t=>new Date(t).toLocaleString('en-US',{timeZone,weekday:'short',hour:'numeric',minute:'2-digit'});
   let loaded, index, options, previous, sequence=Promise.resolve();
   function render() {
     if (!user()) return;
     const on=active();
-    get('shiftStatus').textContent=on?'Notifications active until '+format(state().end):'Notifications inactive';
-    get('shiftAction').hidden=!any();
-    get('shiftAction').textContent=on?'Turn off for this shift':'Enable for this shift';
+    get('shiftStatusCard').dataset.active=String(Boolean(on));
+    get('shiftStatus').textContent=on?'Shift notifications active':'Notifications inactive';
+    get('shiftStatusDetail').textContent=on?'Expires '+expiry(state().end):
+      'Enable notifications for each shift. They stop at the end of your shift.';
+    get('shiftAction').hidden=!on;
     for (const input of get('notificationControls').querySelectorAll('input'))
       input.parentElement.hidden=!canReceive(user(),input.value);
     try {device.checked=localStorage.getItem(pref())==='yes';} catch {device.checked=false;}
@@ -58,7 +72,7 @@ export function shiftAlerts(get,user,alerts,rpc,key) {
     sequence=sequence.then(async()=>{
       if(!user() || account!==id()) return;
       const [requests,messages]=selected();
-      const enable=active() && device.checked && (requests||messages) && Notification.permission==='granted';
+      const enable=active() && !device.disabled && device.checked && (requests||messages) && Notification.permission==='granted';
       let reg=await navigator.serviceWorker.getRegistration('./');
       if(enable) {
         await navigator.serviceWorker.register('./notification-worker.js');
@@ -72,12 +86,20 @@ export function shiftAlerts(get,user,alerts,rpc,key) {
         return;
       }
       sub??=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
-      if(!user() || account!==id() || !active()) return;
+      if(!user() || account!==id() || !active() || !device.checked) return;
       const result=await rpc('save_dispatch_push',{p_subscription:sub.toJSON(),p_session:user().session_id,
         p_requests:requests,p_messages:messages,p_end:new Date(state().end).toISOString()});
       if(result.error) {await remove(sub);throw result.error;}
       status.textContent='';
     }).catch(()=>{status.textContent='Could not confirm device alerts. Check your connection and retry. To stop alerts, block them in browser settings.';});
+  }
+  async function turnOff() {
+    if(!user() || !navigator.serviceWorker) return;
+    const account=id();
+    await sequence;
+    const reg=await navigator.serviceWorker.getRegistration('./');
+    const sub=await reg?.pushManager?.getSubscription();
+    if(sub && user() && id()===account) await remove(sub);
   }
   async function remove(sub) {
     const result=await Promise.allSettled([sub.unsubscribe(),rpc('remove_dispatch_push',
@@ -88,29 +110,34 @@ export function shiftAlerts(get,user,alerts,rpc,key) {
     try {localStorage.setItem(id(),JSON.stringify(value));}
     catch {get('shiftExpiry').textContent=status.textContent='Could not save your choice. Check browser storage.';return;}
     dialog.close();
+    if(!active()) alerts.reset(user());
+    previous=JSON.stringify([active(),...selected()]);
     render();
     sync();
   }
   function show() {
     const item=options[index];
-    get('shiftName').textContent=item.name;
+    get('shiftName').textContent=dialog.dataset.renew==='true'?item.label:item.name+' · '+item.label;
     get('shiftTime').textContent=item.time;
-    get('shiftExpiry').textContent=item.eligible?'Notifications stop '+format(item.end)+'.':
+    get('shiftExpiry').textContent=item.eligible?'Notifications will expire at '+endTime(item.end)+'.':
       item.end<=Date.now()?'This shift has ended.':'Registration opens '+format(item.start-hour)+'.';
     get('shiftYes').disabled=!item.eligible;
     get('shiftBack').disabled=index===0;
     get('shiftNext').disabled=index===2;
   }
-  function ask(job=false,manual=false) {
-    if(!user() || !any() || dialog.open || active()) return;
+  function ask() {
+    if(!user() || dialog.open) return;
     const now=Date.now(),s=state();
-    if(!manual && !shouldAsk(s,now,job,true)) return;
+    if(!shouldAsk(s,now,true,any())) return;
     options=periods(now);
-    const renew=job && s.end===options[1].start;
+    const renew=s.since>0 && s.since<s.end && s.end===options[1].start;
+    dialog.dataset.renew=String(renew);
+    get('shiftBack').hidden=get('shiftNext').hidden=renew;
     index=!renew && options[2].eligible?2:1;
     get('shiftHeading').textContent=renew?'Continue Receiving Notifications?':'Enable Shift Notifications?';
-    get('shiftQuestion').textContent=(renew?'Your previous shift ended. ':'')+
-      'Would you like notifications only until the end of your selected shift?';
+    get('shiftQuestion').textContent=renew
+      ? 'Your previous shift has ended. Would you like notifications only until the end of the next shift?'
+      : 'Would you like to receive notifications only until the end of this shift?';
     show();
     dialog.showModal();
   }
@@ -118,12 +145,12 @@ export function shiftAlerts(get,user,alerts,rpc,key) {
   get('shiftNext').onclick=()=>{index++;show();};
   get('shiftYes').onclick=()=>{
     const now=Date.now(),item=options[index];
-    if(!any() || now<item.start-hour || now>=item.end) {dialog.close();render();return;}
+    if(!dialog.open || !any() || !shouldAsk(state(),now,true,true) || !item.eligible || now>=options[1].end || now<item.start-hour || now>=item.end) {dialog.close();render();return;}
     save({since:now,end:item.end});
   };
   get('shiftNo').onclick=()=>save({...state(),pause:Date.now()+900000});
   dialog.oncancel=e=>{e.preventDefault();get('shiftNo').click();};
-  get('shiftAction').onclick=()=>active()?save({pause:Date.now()+900000}):ask(false,true);
+  get('shiftAction').onclick=()=>{if(active()) save({pause:Date.now()+900000});};
   device.onchange=async()=>{
     const account=id();
     try {
@@ -135,13 +162,19 @@ export function shiftAlerts(get,user,alerts,rpc,key) {
     } catch {render();status.textContent='Unable to save device notification settings.';}
   };
   for(const ios of [true,false]) get(ios?'iphoneHelp':'androidHelp').onclick=()=>{
-    get('setupTitle').textContent=ios?'iPhone Setup':'Android Setup';
+    get('setupTitle').textContent=ios?'iPhone Notification Setup':'Android Notification Setup';
+    get('setupDeviceIcon').classList.toggle('notify-android',!ios);
     get('iosGuide').hidden=!ios;
     get('androidGuide').hidden=ios;
     get('setupHelp').showModal();
+    get('setupHelp').querySelector('.guide-content').scrollTop=0;
   };
   function tick() {
     if(!user() || loaded!==id()) return;
+    if(active()) {
+      const detail='Expires '+expiry(state().end);
+      if(get('shiftStatusDetail').textContent!==detail) get('shiftStatusDetail').textContent=detail;
+    }
     const current=JSON.stringify([active(),...selected()]);
     if(current!==previous) {
       if(previous && !active()) alerts.reset(user());
@@ -151,18 +184,17 @@ export function shiftAlerts(get,user,alerts,rpc,key) {
       if(!any()) dialog.close();
     }
     if(dialog.open) {
-      const item=options[index], now=Date.now();
-      if(active() || (item.eligible && now>=item.end)) dialog.close();
-      else if(!item.eligible && now>=item.start-hour && now<item.end) {item.eligible=true;show();}
+      const now=Date.now();
+      if(!shouldAsk(state(),now,true,any()) || now>=options[1].end) dialog.close();
     }
   }
   setInterval(tick,1000);
-  return {active,render,job:()=>ask(true),reset(){loaded=previous=null;dialog.close();get('setupHelp').close();status.textContent='';},
+  return {active,render,turnOff,requestOrClaim:ask,reset(){loaded=previous=null;dialog.close();get('setupHelp').close();status.textContent='';},
     async load(){
       if(loaded===id()) return;
       const account=loaded=id();
       await alerts.render();
       if(!user() || loaded!==account) return;
-      tick();ask();
+      tick();
     }};
 }

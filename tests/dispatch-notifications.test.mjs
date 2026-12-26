@@ -76,7 +76,7 @@ function browser(t, hidden = true) {
   const controls = get('notificationControls');
   controls.querySelectorAll = () => [requests, messages];
   const sounds = [];
-  const setup = () => setupNotifications({get, currentUser: () => current, playSound: person => sounds.push(person.id)});
+  const setup = shiftSince => setupNotifications({get, shiftSince, currentUser: () => current, playSound: person => sounds.push(person.id)});
   const alerts = setup();
   const idle = async () => { while (locks.size) await Promise.all(locks.values()); };
   async function toggle(input, checked) {
@@ -492,4 +492,22 @@ test('a peer opt-out invalidates an opt-in queued against older consent', async 
   await held;
   await b.idle();
   assert.equal(peer.enabled(b.user, 'requests'), false);
+});
+
+test('shift gate suppresses banners and sound before opt-in and on expiry during delivery',async t=>{
+  const b=browser(t,false);
+  let since=0;
+  const scoped=b.setup(()=>since);
+  await b.toggle(b.requests,true);
+  await scoped.deliver(b.user,'requests',()=>assert.fail('inactive fetch'),()=>true);
+  since=Date.now();
+  const request=event('pending');
+  let calls=0;
+  await scoped.deliver(b.user,'requests',async()=>{if(++calls===2) since=0; return [request];},()=>true);
+  assert.equal(calls,2);
+  assert.equal(b.sounds.length,0);
+  assert(b.get('dispatchAlert').hidden);
+  since=Date.now();
+  await scoped.deliver(b.user,'requests',async()=>[event('allowed')],()=>true);
+  assert.equal(b.sounds.length,1);
 });

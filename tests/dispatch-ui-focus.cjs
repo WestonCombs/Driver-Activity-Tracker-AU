@@ -91,12 +91,19 @@ export function createClient() {
     from: table => new Query(table),
     auth:{onAuthStateChange:cb=>queueMicrotask(()=>cb('INITIAL_SESSION',{}))},
     rpc(name,args={}) {
+      if(name==='dispatch_message_alerts' || name==='dispatch_request_alerts') {
+        return {abortSignal:()=>result(fixture.events || [])};
+      }
       if(name==='dispatch_communicate_unread') return {abortSignal:()=>result(fixture.unreadCommunicate||0)};
       if(name==='tracker_session') return result(fixture.account);
+      if(name==='tracker_profile') return result({...fixture.account,email:'synthetic@example.invalid'});
       if(name==='account_status') return result({roles:[role],patrol_post_id:fixture.patrolPost});
       if(name==='dispatch_messenger') return result(args.p_action==='flags'?{direct:false,files:false}:[]);
       if(name==='save_dispatch_profile') fixture.patrolPost=args.p_post_id;
-      if(name==='officer_request_action') fixture.officerMutations++;
+      if(name==='officer_request_action') {
+        fixture.officerMutations++;
+        if(fixture.rejectRequest) return Promise.resolve({error:{message:'Synthetic rejection'}});
+      }
       if(name==='update_dispatch_slot' && args.p_role==='supervisor'){
         fixture.supervisorMutations.push(args.p_operation);
         const job=fixture.jobs.find(row=>row.id===args.p_id);
@@ -128,11 +135,11 @@ const server=http.createServer((req,res)=>{
   res.setHeader('Content-Type',ext[path.extname(file)]||'text/plain');
   if(file==='mock.js') return res.end(mock);
   if(file==='config.js') return res.end("export const supabaseUrl='http://127.0.0.1', supabasePublishableKey='fixture', trackerGatewayUrl='http://127.0.0.1', dispatchPushPublicKey='';");
-  if(!files.has(file) && !/^icons\/[a-z-]+\.png$/.test(file)){res.statusCode=404;return res.end();}
+  if(!files.has(file) && !/^icons\/[a-z0-9-]+\.png$/.test(file)){res.statusCode=404;return res.end();}
   let data=fs.readFileSync(path.join(root,file));
   if(file==='app.js'){
     data=data.toString().replace(/https:\/\/esm\.sh\/[^']+/,'./mock.js');
-    data+='\nwindow.mockRefresh = refresh; window.mockBusy = () => busy;\n';
+    data+='\nwindow.mockRefresh = refresh; window.mockBusy = () => busy; window.mockEnabled = type => alerts.enabled(profile,type);\n';
   }
   res.end(data);
 });
@@ -260,6 +267,32 @@ async function main(){
   assert.equal(await officer.run('fixture.officerMutations'),0);
   console.log('PASS Officer revoke cancellation restores replaced help, surviving card or queue heading without a write');
 
+  await officer.run("fixture.jobs=[fixture.newJob()]; fixture.rejectRequest=true; mockRefresh()");
+  await officer.click('#notificationControls input[value=messages]');
+  await officer.wait("mockEnabled('messages')");
+  for(const rejected of [true,false]){
+    await officer.run('fixture.rejectRequest='+rejected);
+    await officer.click('#records [data-queue-action=officer-help]');
+    await officer.click('#records [data-queue-action=supervisor-support]');
+    await officer.wait('!mockBusy()');
+    assert.equal(await officer.run('shiftDialog.open'),!rejected);
+  }
+  await officer.click('#shiftNo');
+  await officer.run("window.realNow=Date.now;Date.now=()=>realNow()+901000;fixture.rejectRequest=false");
+  await officer.run("for(const name of ['title','location']) {const sel=entry.elements[name];sel.value=name==='title'?'Synthetic escort':'Synthetic Building A';sel.dispatchEvent(new Event('change',{bubbles:true}))}");
+  assert.deepEqual(await officer.run("[entry.elements.title.value,entry.elements.location.value,entry.checkValidity(),submitJob.disabled]"),['Synthetic escort','Synthetic Building A',true,false]);
+  await officer.click('#submitJob');
+  await officer.wait("shiftDialog.open || document.querySelector('#officerLocationDialog')?.open");
+  if(!await officer.run('shiftDialog.open')) await officer.click('#officerLocationDialog [value=yes]');
+  await officer.wait('shiftDialog.open');
+  await officer.click('#shiftYes');
+  await officer.run("fixture.events=[{event_id:'synthetic',occurred_at:new Date(Date.now()).toISOString()}];mockRefresh()");
+  await officer.wait('!dispatchAlert.hidden && !dispatchAlertMessages.hidden');
+  await officer.click('#shiftAction');
+  await officer.wait('dispatchAlert.hidden');
+  await officer.run("fixture.events=[{event_id:'after-stop',occurred_at:new Date(Date.now()).toISOString()}];mockRefresh()");
+  assert(await officer.run('dispatchAlert.hidden && !shiftDialog.open'));
+  console.log('PASS rejected and accepted officer escalations, request form after cooldown, visible Communicate delivery and stop');
   const admin=await tab('admin',1440,900);
   await admin.send('Page.bringToFront');
   async function openConfirmation(selector) {
@@ -387,7 +420,14 @@ async function main(){
     assert.deepEqual(await supervisor.run('fixture.supervisorMutations'),[]);
     await supervisor.click('[data-page=details]');
     await supervisor.wait("document.querySelector("+JSON.stringify(claim)+")");
+    if(width===390) await supervisor.click('#notificationControls input[value=requests]');
+    if(width===390) await supervisor.wait("mockEnabled('requests')");
     await supervisor.click(claim);
+    await supervisor.wait("!mockBusy()");
+    if(width===390){
+      await supervisor.wait("shiftDialog.open");
+      await supervisor.click('#shiftNo');
+    }
     const finish='#supervisorRequests [data-queue-action=finish]';
     await supervisor.wait("document.querySelector("+JSON.stringify(finish)+") && !mockBusy()");
     await supervisor.click(finish);
@@ -400,6 +440,11 @@ async function main(){
 
   const patrol=await tab('patrol',1440,900);
   await patrol.send('Page.bringToFront');
+  await patrol.click('#notificationControls input[value=requests]');
+  await patrol.wait("mockEnabled('requests')");
+  await patrol.click('#records [data-queue-action=claim]');
+  await patrol.wait("shiftDialog.open");
+  await patrol.click('#shiftNo');
   await patrol.run("fixture.deferOptions=new Promise(resolve=>fixture.releaseOptions=resolve);document.querySelector('#patrolBuildingLink').focus()");
   await patrol.click('#patrolBuildingLink');
   assert.equal(await patrol.run('document.activeElement.id'),'closePatrolProfilePicker');
@@ -441,24 +486,70 @@ async function main(){
   }
   console.log('PASS roster demo controls and both views fit at 320px and 768px');
   await driver.send('Page.bringToFront');
-  for(const [button,guide] of [['iphoneHelp','iosGuide'],['androidHelp','androidGuide']]) {
-    await driver.click('#'+button);
-    assert(await driver.run("setupHelp.open && !document.getElementById('"+guide+"').hidden"));
-    await driver.click('#setupHelp button');
+  await driver.click('#manageProfile');
+  await driver.wait("!profileSettings.hidden");
+  await driver.click('#profileSections [data-section=notifications]');
+  const captureDir=process.env.DISPATCH_TEST_SCREENSHOTS;
+  const capture=async name=>{
+    if(!captureDir)return;
+    const clip=await driver.run("(()=>{const el=setupHelp.open?setupHelp:shiftDialog.open?shiftDialog:profileNotifications;const {x,y,width,height}=el.getBoundingClientRect();return {x:x+scrollX,y:y+scrollY,width,height,scale:1}})()");
+    const {data}=await driver.send('Page.captureScreenshot',{format:'png',clip,captureBeyondViewport:true});
+    fs.writeFileSync(path.join(captureDir,name+'.png'),Buffer.from(data,'base64'));
+  };
+  for(const [width,height,mobile] of [[1440,1200,false],[390,844,true],[320,720,true]]) {
+    await driver.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});
+    await driver.run("window.scrollTo(0,0)");
+    await capture('notification-settings-'+width);
+    assert(await driver.run("profileNotifications.getBoundingClientRect().width>0 && document.documentElement.scrollWidth<=innerWidth"));
+    assert(await driver.run("[...profileNotifications.querySelectorAll('input[role=switch]')].every(input=>input.nextElementSibling.classList.contains('notify-switch-track'))"));
+    for(const [button,guide] of [['iphoneHelp','iosGuide'],['androidHelp','androidGuide']]) {
+      await driver.click('#'+button);
+      await driver.wait("setupHelp.open && !document.getElementById('"+guide+"').hidden && [...document.getElementById('"+guide+"').querySelectorAll('img')].every(i=>i.complete&&i.naturalWidth>0)");
+      assert(await driver.run("document.getElementById('"+guide+"').querySelectorAll('.guide-steps li').length===6"));
+      await capture(guide+'-'+width);
+      assert(await driver.run("setupHelp.scrollWidth<=setupHelp.clientWidth+1 && setupHelp.getBoundingClientRect().width<=innerWidth && setupHelp.querySelector('.guide-footer button').getBoundingClientRect().bottom<=innerHeight"));
+      await driver.run('setupHelp.querySelector(".guide-content").scrollTop=setupHelp.querySelector(".guide-content").scrollHeight');
+      assert(await driver.run('setupHelp.querySelectorAll(".guide-note")[setupHelp.querySelectorAll(".guide-note").length-1].getBoundingClientRect().top < setupHelp.querySelector(".guide-footer").getBoundingClientRect().top'));
+      await driver.click('#setupHelp button');
+    }
   }
+  await driver.send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   await driver.click('#notificationControls input[value=requests]');
-  await driver.wait("!shiftAction.hidden");
-  await driver.click('#shiftAction');
-  assert(await driver.run("shiftDialog.open && !shiftYes.disabled"));
+  await driver.wait("mockEnabled('requests')");
+  assert(await driver.run("shiftAction.hidden && !shiftDialog.open && deviceAlerts.disabled"));
+  await driver.send('Page.reload');
+  await delay(500);
+  await driver.wait("document.querySelector('#records [data-queue-action=claim]')");
+  assert(await driver.run("!shiftDialog.open"));
+  await driver.run("Date.now=()=>Date.parse('2026-12-25T12:00:00-05:00')");
+  await driver.click('#records [data-queue-action=claim]');
+  await driver.wait("shiftDialog.open && !shiftYes.disabled");
+  await capture('shift-registration');
+  for(const width of [320,390,1440]){
+    await driver.send('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:width<500});
+    assert(await driver.run("shiftDialog.scrollWidth<=shiftDialog.clientWidth && shiftTime.scrollWidth<=shiftTime.clientWidth+1"));
+  }
   await driver.click('#shiftBack');
+  assert(await driver.run("shiftYes.disabled && shiftName.textContent.includes('3rd')"));
   await driver.click('#shiftNext');
+  assert(await driver.run("!shiftYes.disabled && shiftName.textContent.includes('1st')"));
   await driver.click('#shiftYes');
-  assert(await driver.run("!shiftDialog.open && shiftStatus.textContent.includes('active until')"));
+  assert(await driver.run("!shiftDialog.open && shiftStatus.textContent.includes('Shift notifications active') && shiftStatusDetail.textContent.includes('Expires')"));
+  await driver.run("Date.now=()=>Date.parse('2026-12-25T14:00:00-05:00')");
+  await driver.wait("shiftAction.hidden");
+  assert(await driver.run("!shiftDialog.open"));
+  await driver.run("fixture.jobs=[fixture.newJob({id:99})];mockRefresh()");
+  await driver.click('#records [data-queue-action=claim]');
+  await driver.wait("shiftDialog.open && shiftHeading.textContent==='Continue Receiving Notifications?'");
+  await capture('shift-renewal');
+  await driver.click('#shiftYes');
+  await driver.send('Emulation.setDeviceMetricsOverride',{width:1440,height:1200,deviceScaleFactor:1,mobile:false});
+  await driver.click('#manageProfile');
+  await driver.click('#profileSections [data-section=notifications]');
+  await capture('shift-active');
   await driver.click('#shiftAction');
-  await driver.click('#shiftAction');
-  await driver.click('#shiftNo');
-  assert(await driver.run("!shiftDialog.open && shiftStatus.textContent.includes('inactive')"));
-  console.log('PASS phone setup dialogs, shift selection, consent, early stop and decline');
+  assert(await driver.run("!shiftDialog.open && shiftAction.hidden && shiftStatus.textContent.includes('inactive')"));
+  console.log('PASS notification settings, phone guides, reload, driver claim, shift selection, consent and early stop');
   for(const t of tabs) assert.deepEqual(t.errors,[]);
 }
 main().catch(error=>{console.error(error.stack);process.exitCode=1;}).finally(()=>{
