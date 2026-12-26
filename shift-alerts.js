@@ -43,9 +43,12 @@ export function shiftAlerts(get,user,alerts,rpc,key) {
   function render() {
     if (!user()) return;
     const on=active();
-    get('shiftStatus').textContent=on?'Notifications active until '+format(state().end):'Notifications inactive';
+    get('shiftStatusCard').dataset.active=String(Boolean(on));
+    get('shiftStatus').textContent=on?'Shift notifications active':'Notifications inactive';
+    get('shiftStatusDetail').textContent=on?'Expires '+format(state().end)+'.':
+      'Notifications are only provided until the end of your selected shift. Enable them separately for each shift.';
     get('shiftAction').hidden=!any();
-    get('shiftAction').textContent=on?'Turn off for this shift':'Enable for this shift';
+    get('shiftAction').textContent=on?'Turn Off Notifications':'Enable for this shift';
     for (const input of get('notificationControls').querySelectorAll('input'))
       input.parentElement.hidden=!canReceive(user(),input.value);
     try {device.checked=localStorage.getItem(pref())==='yes';} catch {device.checked=false;}
@@ -135,7 +138,8 @@ export function shiftAlerts(get,user,alerts,rpc,key) {
     } catch {render();status.textContent='Unable to save device notification settings.';}
   };
   for(const ios of [true,false]) get(ios?'iphoneHelp':'androidHelp').onclick=()=>{
-    get('setupTitle').textContent=ios?'iPhone Setup':'Android Setup';
+    get('setupTitle').textContent=ios?'iPhone Notification Setup':'Android Notification Setup';
+    get('setupDeviceIcon').classList.toggle('notify-android',!ios);
     get('iosGuide').hidden=!ios;
     get('androidGuide').hidden=ios;
     get('setupHelp').showModal();
