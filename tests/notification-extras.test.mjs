@@ -3,7 +3,8 @@ import {test} from 'node:test';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {canReceive} from '../notifications.js';
-import {setupUnreadBadge, setupAlertSound, setupBackgroundPush} from '../notification-extras.js';
+import {setupUnreadBadge, setupAlertSound} from '../notification-extras.js';
+import {shiftAlerts, periods} from '../shift-alerts.js';
 import {runPushCycle, safeEndpoint} from '../push-sender/sender.mjs';
 
 function globals(t, values) {
@@ -67,46 +68,51 @@ test('in-app sound defaults off, unlocks after opt-in, and stops immediately aft
 function pushFixture(t, publicKey='fixture-only') {
   const get=nodes(), calls=[];
   const user={id:'fixture',session_id:'fixture-session',role:'supervisor',roles:['supervisor']};
-  let active=user, subscription, saved, permission='default', registers=0, subscribes=0, prompts=0;
+  let subscription, permission='default', registers=0, subscribes=0, prompts=0;
   const sub={endpoint:'https://fcm.googleapis.com/fcm/send/synthetic',toJSON(){return {endpoint:this.endpoint,keys:{p256dh:'synthetic',auth:'synthetic'}};},async unsubscribe(){subscription=null;return true;}};
   const registration={pushManager:{async getSubscription(){return subscription;},async subscribe(options){assert.equal(options.userVisibleOnly,true);subscribes++;return subscription=sub;}}};
-  globals(t,{isSecureContext:true,window:{PushManager:{},Notification:{}},Notification:{get permission(){return permission;},async requestPermission(){prompts++;return permission=permission==='denied'?'denied':'granted';}},
-    navigator:{serviceWorker:{async register(){registers++;return registration;},async getRegistration(){return registration;}}}});
+  const store=new Map();
+  globals(t,{setInterval:()=>0,localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},isSecureContext:true,window:{PushManager:{},Notification:{}},Notification:{get permission(){return permission;},async requestPermission(){prompts++;return permission=permission==='denied'?'denied':'granted';}},
+    navigator:{serviceWorker:{ready:Promise.resolve(registration),async register(){registers++;return registration;},async getRegistration(){return registration;}}}});
   const rpc=async (name,args)=>{
     calls.push([name,args]);
-    if(name==='dispatch_push_preferences') return {data:saved};
-    if(name==='save_dispatch_push') {saved={requests:args.p_requests,messages:args.p_messages};return {data:null};}
-    if(name==='remove_dispatch_push'){saved=null;return {data:true};}
+    if(name==='save_dispatch_push') return {data:null};
+    if(name==='remove_dispatch_push') return {data:true};
     assert.fail(name);
   };
-  const push=setupBackgroundPush({get,currentUser:()=>active,rpc,publicKey});
-  return {get,push,calls,counts:()=>({registers,subscribes,prompts}),setPermission:p=>permission=p,switch:()=>active={...user,session_id:'other-session'}};
+  for(const id of ['shiftDialog','shiftStatusCard','notificationControls']) Object.assign(get(id),{
+    dataset:{},querySelectorAll:()=>[],showModal(){this.open=true;},close(){this.open=false;}
+  });
+  const alerts={enabled:(_,type)=>type==='messages',render:async()=>{},reset(){}};
+  const push=shiftAlerts(get,()=>user,alerts,rpc,publicKey);
+  return {get,push,calls,counts:()=>({registers,subscribes,prompts}),setPermission:p=>permission=p};
 }
 
-test('background push is inert when not configured and never prompts on settings load',async t=>{
-  const f=pushFixture(t,''); await f.push.render();
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+test('unconfigured device delivery is disabled and never prompts',async t=>{
+  const f=pushFixture(t,''); await f.push.load();
   assert.deepEqual(f.counts(),{registers:0,subscribes:0,prompts:0});
-  assert(f.get('pushSave').disabled); assert.equal(f.calls.length,0);
+  assert(f.get('deviceAlerts').disabled); assert.equal(f.calls.length,0);
 });
 
-test('explicit background opt-in saves selected types; reopening reads preferences; disable unsubscribes',async t=>{
-  const f=pushFixture(t); await f.push.render();
-  assert.deepEqual(f.counts(),{registers:1,subscribes:0,prompts:0});
-  assert(f.get('pushSave').disabled);
-  f.get('pushMessages').checked=true; f.get('pushMessages').onchange();
-  assert(!f.get('pushSave').disabled);
-  await f.get('pushSave').onclick();
+test('permission alone never enrolls, shift approval saves types and expiry, stop unsubscribes',async t=>{
+  const f=pushFixture(t); await f.push.load();
+  const device=f.get('deviceAlerts');
+  device.checked=true; await device.onchange(); await flush();
+  assert.deepEqual(f.counts(),{registers:0,subscribes:0,prompts:1});
+  f.push.requestOrClaim(); f.get('shiftYes').onclick(); await flush();
   assert.deepEqual(f.counts(),{registers:1,subscribes:1,prompts:1});
-  assert.equal(f.calls.at(-1)[0],'save_dispatch_push');
-  assert.equal(f.calls.at(-1)[1].p_requests,false); assert.equal(f.calls.at(-1)[1].p_messages,true);
-  await f.push.render(); assert(f.get('pushMessages').checked); assert(!f.get('pushRequests').checked);
-  await f.get('pushDisable').onclick(); assert(!f.get('pushMessages').checked);
+  const shifts=periods(Date.now());
+  assert.deepEqual(f.calls.map(([name,args])=>[name,args.p_requests,args.p_messages,args.p_end]),
+    [['save_dispatch_push',false,true,new Date(shifts[2].eligible?shifts[2].end:shifts[1].end).toISOString()]]);
+  f.get('shiftAction').onclick(); await flush();
   assert.equal(f.calls.at(-1)[0],'remove_dispatch_push');
 });
 
-test('permission denied cannot create a push subscription or save server consent',async t=>{
-  const f=pushFixture(t); await f.push.render(); f.setPermission('denied');
-  f.get('pushRequests').checked=true; f.get('pushRequests').onchange(); await f.get('pushSave').onclick();
+test('permission denied cannot create a subscription even with active consent',async t=>{
+  const f=pushFixture(t); await f.push.load(); f.setPermission('denied');
+  f.get('deviceAlerts').checked=true; await f.get('deviceAlerts').onchange();
+  f.push.requestOrClaim(); f.get('shiftYes').onclick(); await flush();
   assert.equal(f.counts().subscribes,0); assert.equal(f.calls.length,0);
 });
 

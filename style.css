@@ -1532,7 +1532,7 @@ main > header {
 #profileNotifications fieldset {
   min-width: 0; margin: 0; padding: 0; border: 0;
 }
-#profileNotifications fieldset:not(#notificationControls) { margin-top: 24px; }
+#profileNotifications fieldset:not(#notificationControls) { margin-top: 0; }
 #profileNotifications fieldset legend { font-weight: 650; margin-bottom: 6px; }
 #profileNotifications fieldset label {
   display: flex; align-items: center; gap: 12px; min-height: 54px;
@@ -1588,15 +1588,223 @@ main > header {
   #workspace .item { padding: 13px; }
 }
 
-.shiftCard {background:var(--accent-tint);padding:16px;border-radius:14px;margin:16px 0}
-.shiftPicker {display:flex;align-items:center;justify-content:space-between;gap:6px}
-.shiftPicker button {font-size:24px;padding:4px 12px}
-#shiftDialog,#setupHelp {width:min(94vw,420px);background:var(--surface);color:var(--ink);padding:22px;border:0;border-radius:18px;max-height:90dvh;overflow:auto}
-#shiftDialog {text-align:center}
-#shiftDialog > button,#setupHelp button {width:100%;margin-top:8px}
-#setupHelp li {margin:12px 0}
-#profileNotifications fieldset label {display:flex;justify-content:space-between;align-items:center;min-height:48px}
-#profileNotifications fieldset input[role=switch] {appearance:none;width:44px;height:26px;border:0;border-radius:18px;background:var(--input-line);padding:3px;cursor:pointer}
-#profileNotifications input[role=switch]::before {content:"";display:block;width:20px;height:20px;border-radius:50%;background:white}
-#profileNotifications fieldset input[role=switch]:checked {background:var(--accent)}
-#profileNotifications input[role=switch]:checked::before {transform:translateX(18px)}
+/* Notification settings and device setup */
+#profileSettings > #profileNotifications {
+  width: min(100%, 736px);
+  padding: 16px;
+}
+#profileNotifications > h2 { font-size: 1.38rem; margin: 0 0 16px; }
+.shiftCard { background: var(--accent-tint); padding: 16px; border-radius: 14px; }
+.notification-shift-status { margin: 0 0 20px; padding: 14px; }
+.shift-status-overview { display: flex; align-items: flex-start; gap: 12px; }
+.shift-status-overview > div { flex: 1; min-width: 0; }
+#shiftStatus { font-size: 1rem; }
+#shiftStatusDetail { margin: 5px 0 0; color: var(--muted); font-size: .89rem; line-height: 1.5; }
+.shift-status-symbol, .notify-dialog-symbol {
+  display: grid; place-items: center; flex: none; width: 44px; height: 44px;
+  border-radius: 50%; color: var(--accent-ink); background: var(--surface);
+}
+.notify-bell {
+  width: 17px; height: 17px; position: relative; display: block;
+  border: 2px solid currentColor; border-radius: 10px 10px 3px 3px;
+}
+.notify-bell::before {
+  content: ""; position: absolute; width: 22px; height: 2px; border-radius: 2px;
+  background: currentColor; bottom: -2px; left: -4.5px;
+}
+.notify-bell::after {
+  content: ""; position: absolute; width: 5px; height: 3px; border-radius: 0 0 4px 4px;
+  background: currentColor; bottom: -6px; left: 4px;
+}
+.notification-shift-status[data-active="false"] .notify-bell {
+  transform: rotate(-16deg);
+}
+.notification-shift-status[data-active="true"] { background: var(--success-tint); }
+.notification-shift-status[data-active="true"] .shift-status-symbol,
+.notification-shift-status[data-active="true"] #shiftStatus { color: var(--success-ink); }
+#profileNotifications #shiftAction {
+  display: block; width: 100%; min-height: 42px; margin-top: 14px;
+  background: var(--surface); color: var(--accent-ink); border: 1px solid var(--line);
+}
+#profileNotifications [data-active="true"] #shiftAction { color: var(--danger-ink); }
+#profileNotifications #shiftAction:hover { background: var(--surface-soft); }
+#profileNotifications fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+#profileNotifications fieldset + fieldset { margin-top: 0; }
+#profileNotifications fieldset legend { padding: 0; font-size: .86rem; font-weight: 650; color: var(--muted); margin: 0 0 4px; }
+#profileNotifications fieldset .notification-setting-row {
+  position: relative; display: flex; align-items: center; gap: 16px; justify-content: space-between;
+  min-height: 67px; border-bottom: 1px solid var(--line); padding: 9px 0;
+  margin: 0; cursor: pointer; font-weight: 550; font-size: .98rem;
+}
+#profileNotifications .notification-setting-row > span:first-child { min-width: 0; flex: 1; }
+#profileNotifications fieldset .notification-setting-row input[role="switch"] {
+  position: absolute; right: 0; margin: 0; width: 48px; height: 44px; min-height: 0;
+  opacity: 0; z-index: 1; cursor: pointer;
+}
+.notify-switch-track {
+  display: block; flex: none; position: relative; width: 46px; height: 26px;
+  border-radius: 20px; background: #8c8994; transition: background .16s;
+}
+.notify-switch-track::before {
+  content: ""; display: block; position: absolute; left: 3px; top: 3px;
+  width: 20px; height: 20px; border-radius: 50%; background: white;
+  box-shadow: 0 1px 3px #0002; transition: transform .16s;
+}
+.notification-setting-row input:checked + .notify-switch-track { background: var(--accent); }
+.notification-setting-row input:checked + .notify-switch-track::before { transform: translateX(20px); }
+.notification-setting-row input:focus-visible + .notify-switch-track { outline: 2px solid var(--accent-ink); outline-offset: 4px; }
+.notification-setting-row:has(input:disabled) { cursor: default; color: var(--muted); }
+.notification-setting-row input:disabled + .notify-switch-track { opacity: .48; }
+.notification-feedback { color: var(--muted); font-size: .84rem; line-height: 1.45; margin: 8px 0 0; }
+.notification-feedback:empty { display: none; }
+.notification-setup-heading { font-size: 1rem; margin: 20px 0 10px; }
+.notification-setup-options { display: grid; gap: 10px; }
+#profileNotifications .notification-setup-button {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px;
+  padding: 10px 14px; background: var(--surface); color: var(--ink); font-size: .95rem;
+  border: 1px solid var(--line); border-radius: 10px; text-align: left;
+}
+#profileNotifications .notification-setup-button:hover { background: var(--accent-tint); color: var(--accent-ink); }
+.notify-phone {
+  display: inline-block; position: relative; flex: none; width: 16px; height: 24px;
+  border: 2px solid currentColor; border-radius: 4px; color: var(--accent-ink);
+}
+.notify-phone::after {
+  content:""; position: absolute; bottom: 2px; left: 3px; right: 3px; height: 2px;
+  border-radius: 1px; background: currentColor;
+}
+.notify-android { color: var(--success-ink); }
+.notify-chevron { color: var(--muted); font-size: 1.55rem; font-weight: 400; line-height: 1; margin-left: auto; }
+.notification-save-note { color: var(--muted); font-size: .84rem; margin: 14px 0 0; }
+.dispatch-app dialog.notification-dialog {
+  border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--overlay-shadow);
+  background: var(--surface); color: var(--ink); margin: auto; padding: 16px;
+  max-height: calc(100dvh - 28px); max-width: calc(100vw - 24px); overflow: auto;
+  overscroll-behavior: contain;
+}
+#shiftDialog { width: 736px; text-align: center; }
+.notify-dialog-symbol { background: var(--accent-tint); width: 56px; height: 56px; margin: 0 auto 14px; }
+#shiftHeading, #setupTitle { font-size: clamp(20px, 4vw, 28px); line-height: 1.25; margin: 0; }
+#shiftQuestion { color: var(--muted); margin: 10px 0 18px; line-height: 1.5; }
+#shiftDialog .shiftCard { margin-bottom: 16px; }
+.shiftPicker { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
+.shiftPicker > div { flex: 1; min-width: 0; }
+.shiftPicker button {
+  background: transparent; color: var(--accent-ink); border: 0; border-radius: 10px;
+  font-size: 1.8rem; width: 42px; height: 44px; padding: 0; line-height: 1; flex: none;
+}
+.shiftPicker button:hover:not(:disabled) { background: var(--surface); }
+#shiftName { color: var(--accent-ink); font-weight: 650; font-size: .9rem; }
+#shiftTime { font-size: clamp(16px, 5vw, 36px); font-weight: 600; margin-top: 5px; }
+#shiftExpiry { margin: 10px 0 0; font-size: .85rem; color: var(--muted); line-height: 1.4; }
+#shiftDialog > button, #setupHelp .guide-footer button { width: 100%; min-height: 46px; border-radius: 9px; }
+#shiftDialog > button + button { margin-top: 10px; }
+#shiftDialog #shiftNo { color: var(--ink); border-color: var(--line); }
+#setupHelp { width: 736px; }
+#setupHelp[open] { display: flex; flex-direction: column; overflow: hidden; }
+.guide-content { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.guide-heading { display: flex; gap: 12px; align-items: center; }
+.guide-heading h2:focus { outline: none; }
+.guide-heading .notify-phone { width: 18px; height: 27px; }
+.guide-lead { margin: 12px 0 14px; line-height: 1.47; color: var(--muted); }
+.guide-illustration {
+  container-type: inline-size; display: flex; gap: 1%; aspect-ratio: 1.6;
+  padding: 0 5%; border: 1px solid var(--line); border-radius: 16px; margin-bottom: 14px;
+}
+.guide-illustration > div {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative;
+  background: #f2f2f7; color: #151518; font: 1.65cqw/1.4 Arial,sans-serif;
+  border: .65cqw solid black; border-radius: 3cqw; overflow: hidden;
+}
+.guide-illustration :is(header,article,footer,section) {
+  display: block; position: static; background: white; padding: 1.6cqw 1cqw;
+  color: inherit; font: inherit; margin: 0; border: none; box-shadow: none; text-align: left;
+}
+.guide-illustration article { margin: 1cqw; border-radius: 1.5cqw; }
+.guide-illustration span, .guide-illustration article > b { display: block; padding: 1cqw 0; border-top: 1px solid #8883; }
+.guide-illustration img { width: 4cqw; border-radius: 1cqw; vertical-align: middle; }
+.safari header { color: #0069ce; font-size: 1.5cqw; text-align: center; padding-top: 4cqw; }
+.safari section { text-align: center; margin: 1cqw; padding: 4cqw 0; }
+.safari > div:first-child section { flex: 1; margin: 0; }
+.safari section img { display: block; width: 9cqw; margin: 12cqw auto 2cqw; }
+.safari footer { text-align: center; color: #0070e1; font-size: 2.5cqw; }
+.safari b { outline: .55cqw solid #eb1616; outline-offset: .2cqw; border-radius: .4cqw; }
+.safari :is(header,footer) b { border-radius: 50%; padding: .55cqw; }
+.chrome { gap: 0; position: relative; }
+.chrome > div { border-radius: 0; border: none; color: white; background: #595861; }
+.chrome :is(header,article,footer) { background: #28282c; }
+.chrome > svg { position: absolute; width: 90%; inset: 0 5%; pointer-events: none; }
+.chrome section { position: absolute; top: 6cqw; width: 100%; background: #433260; color: #b3aeca; padding: 2cqw; }
+.chrome section span { background: #514c5a; border: 1px solid #7772; border-radius: 1cqw; padding: 4cqw 1cqw; margin-top: 2cqw; }
+.chrome article { position: relative; margin: auto 1cqw; padding: 2cqw; }
+.chrome > div:nth-child(2) article { margin: auto 0 0; }
+.chrome span, .chrome article > b { padding: 1.18cqw 0; }
+.chrome b { color: #b8daff; outline: .45cqw solid #ff443d; outline-offset: .25cqw; }
+.chrome footer { text-align: right; }
+.guide-section-heading { font-size: 14px; margin: 0 0 14px; }
+.guide-steps { margin: 0; padding-left: 32px; display: grid; gap: 10px; font-size: 14px; line-height: 1.5; }
+.guide-callout { display: flex; align-items: start; gap: 10px; padding: 13px; margin: 16px 0 0; border-radius: 10px; background: var(--accent-tint); }
+.guide-info { flex: none; width: 19px; height: 19px; text-align: center; border: 1.5px solid currentColor; border-radius: 50%; font-size: .79rem; color: var(--accent-ink); font-weight: 700; }
+.guide-callout strong { font-size: .92rem; color: var(--accent-ink); }
+.guide-callout p { margin: 4px 0 0; font-size: .86rem; line-height: 1.4; }
+.guide-note { margin: 10px 0; font-size: .8rem; color: var(--muted); line-height: 1.45; }
+#setupHelp .guide-footer {
+  flex: none; max-width: none; padding: 10px 0 0; background: var(--surface);
+  border: 0; box-shadow: none; margin: 0;
+}
+@media (max-width: 480px) {
+  .dispatch-app dialog.notification-dialog { padding: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notify-switch-track, .notify-switch-track::before { transition: none; }
+}
+
+#profileNotifications fieldset legend { position: absolute; clip-path: inset(50%); }
+#profileNotifications #shiftAction[hidden] { display: none; }
+#profileNotifications > h2 { font-size: 28px; }
+#shiftStatusCard { margin-bottom: 0; padding: 12px; }
+#shiftStatusCard[data-active="true"] { background: transparent; padding: 0 0 16px; }
+#shiftStatusCard[data-active="true"] .shift-status-overview { padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+#shiftStatusCard[data-active="true"] .shift-status-symbol { background: var(--success-tint); }
+#shiftStatusCard[data-active="false"] .shift-status-symbol { background: transparent; width: 18px; height: 20px; transform: scale(.8); }
+#shiftStatusCard[data-active="false"] .shift-status-symbol::after { content: ''; position: absolute; width: 25px; height: 2px; background: currentColor; transform: rotate(45deg); }
+#shiftStatus, #shiftQuestion, .guide-lead, #profileNotifications fieldset .notification-setting-row { font-size: 14px; }
+#shiftName, #shiftExpiry, #shiftStatusDetail { font-size: 13px; font-weight: 400; color: var(--muted); }
+#shiftDialog[data-renew="true"] .notify-dialog-symbol { width: 26px; height: 26px; border: 3px solid currentColor; background: transparent; }
+#shiftDialog[data-renew="true"] .notify-bell { width: 2px; height: 9px; border: none; background: currentColor; transform: translateY(-4px); }
+#shiftDialog[data-renew="true"] .notify-bell::after { display: none; }
+#shiftDialog[data-renew="true"] .notify-bell::before { width: 6px; transform: rotate(-45deg); }
+
+/* Match the light notification sheets while retaining account colors in dark mode. */
+:root:not([data-dark]) :is(#profileNotifications, #setupHelp, #shiftDialog) {
+  --surface: #f5f6f8; --ink: #1b1e21; --muted: #65676d; --line: #e2e3e6;
+  --success-ink: #008537; --success-tint: #e0f5e9; --danger-ink: #cf1428;
+  color: var(--ink); background: var(--surface);
+}
+#shiftHeading:focus { outline: none; }
+#shiftHeading, #setupTitle, #notificationHeading { font-weight: 600; }
+#shiftQuestion, .guide-lead { color: var(--ink); font-size: 14px; line-height: 1.5; margin: 10px 0 12px; }
+#shiftDialog .shiftCard { padding: 12px 8px; margin-bottom: 12px; }
+#shiftDialog .shiftPicker { gap: 0; }
+#shiftTime { line-height: 1.25; }
+#shiftDialog > button, #setupHelp .guide-footer button { min-height: 47px; font-size: 14px; font-weight: 600; }
+#shiftDialog #shiftNo { background: transparent; margin-top: 12px; }
+#profileNotifications .notification-setup-heading { font-size: 20px; font-weight: 600; }
+.dispatch-app #profileSettings #profileNotifications button.notification-setup-button.secondary {
+  background: transparent; color: var(--ink); font-size: 14px; font-weight: 600; gap: 10px;
+}
+.dispatch-app #profileNotifications .notification-setup-button:hover { background: var(--accent-tint); }
+.notification-setup-button .notify-phone { width: 12px; height: 19px; }
+#shiftStatusCard[data-active="false"] .shift-status-overview { position: relative; display: block; }
+#shiftStatusCard[data-active="false"] .shift-status-symbol { position: absolute; }
+#shiftStatusCard[data-active="false"] #shiftStatus { padding-left: 28px; }
+#shiftStatusCard[data-active="true"] #shiftAction { margin-top: 24px; background: transparent; font-size: 14px; font-weight: 600; }
+#shiftStatusCard[data-active="true"] .notify-bell { box-shadow: 4px -2px 0 -3px var(--success-tint), -4px -2px 0 -3px var(--success-tint); border-radius: 50% 50% 15% 15%; }
+.guide-callout strong { color: var(--ink); }
+.guide-heading .notify-phone { height: 22px; width: 14px; }
+.safari footer b { display: inline-flex; align-items: center; }
+@media (max-width: 380px) {
+  .shiftPicker button { width: 32px; }
+  #shiftTime { font-size: 15px; }
+  #shiftName { font-size: 12px; }
+}

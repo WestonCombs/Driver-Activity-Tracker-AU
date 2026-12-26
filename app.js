@@ -1,9 +1,9 @@
-import {shiftAlerts} from './shift-alerts.js';
+import {shiftAlerts,isShiftTrigger} from './shift-alerts.js';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
 import { supabaseUrl, supabasePublishableKey, trackerGatewayUrl, dispatchPushPublicKey } from './config.js';
 import { setupMessenger } from './messenger.js';
 import { setupNotifications } from './notifications.js';
-import { setupUnreadBadge, setupAlertSound, setupBackgroundPush } from './notification-extras.js';
+import { setupUnreadBadge, setupAlertSound } from './notification-extras.js';
 
 const views = { post: 'Officer', driver: 'Driver', patrol: 'Foot Patrol / Firewatch', supervisor: 'Supervisor', admin: 'Admin' };
 const screens = { post: 'Service Requests', driver: 'Driver Activity', patrol: 'Foot Patrol / Firewatch Activity', 
@@ -17,8 +17,6 @@ const entry = get('entry');
 const alertSound = setupAlertSound({get, currentUser: () => profile});
 const unreadBadge = setupUnreadBadge(get);
 const alerts = setupNotifications({get, shiftSince: () => shiftsUI.active(), currentUser: () => profile, playSound: alertSound.play});
-const backgroundPush = setupBackgroundPush({get, currentUser: () => profile,
-  rpc: (name, args) => client.rpc(name, args).abortSignal(AbortSignal.timeout(5000)), publicKey: dispatchPushPublicKey});
 const shiftsUI = shiftAlerts(get, () => profile, alerts,
   (name,args) => client.rpc(name,args).abortSignal(AbortSignal.timeout(6000)), dispatchPushPublicKey);
 const dispatchNavigation = get('dispatchNavigation');
@@ -1602,6 +1600,7 @@ function communicateButton(job) {
 }
 
 function requestAssistance(job) {
+  const person = profile;
   const dialog = get('assistanceDialog');
   const form = get('assistanceForm');
   const message = get('assistanceMessage');
@@ -1630,6 +1629,7 @@ function requestAssistance(job) {
       dialog.close();
       say('Driver assistance requested.', true);
       await refresh();
+      if (profile === person && isShiftTrigger('request_driver_assistance')) shiftsUI.requestOrClaim();
     } catch {
       error.textContent = 'Could not request assistance. Try again.';
     } finally {
@@ -2502,7 +2502,10 @@ function renderSupervisorRequests(result) {
       const person = profile;
       return save(() => client.rpc('update_dispatch_slot',
         {p_id: job.id, p_role: 'supervisor', p_operation: 'claim'}), 'Request claimed.')
-        .then(ok => { if (ok && profile === person) shiftsUI.job(); return ok; });
+        .then(ok => {
+          if (ok && profile === person) shiftsUI.requestOrClaim();
+          return ok;
+        });
     }, false);
     if (ownSupervisor(job) && !job.supervisor_finished_at) {
       return driverItem(job, 'Finish job', () => finishJobDialog(job), false, true);
@@ -2772,8 +2775,8 @@ function mutate(name, args, success) {
   if (!canWork()) return false;
   const person = profile;
   return save(() => client.rpc(name, args), success).then(ok => {
-    if (ok && profile === person && (args.p_operation === 'claim' || name === 'request_supervisor_support' ||
-      (name === 'officer_request_action' && args.p_action === 'supervisor'))) shiftsUI.job();
+    // create_job is classified by the form below, which knows whether it is a statement.
+    if (ok && profile === person && name !== 'create_job' && isShiftTrigger(name,args)) shiftsUI.requestOrClaim();
     return ok;
   });
 }
@@ -2815,7 +2818,6 @@ async function showSession(session) {
   shiftsUI.reset();
   alerts.reset(previousProfile);
   unreadBadge.reset();
-  backgroundPush.reset();
   viewRole = null;
   screen = null;
   profileReturn = null;
@@ -2905,7 +2907,7 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
     logout.disabled = true;
     logout.textContent = 'Signing out…';
     try {
-      await backgroundPush.turnOff(profile).catch(() => false);
+      await shiftsUI.turnOff().catch(() => false);
       const {error} = await client.auth.signOut({scope: 'local'});
       if (error) say(error.message);
       else {
@@ -3151,6 +3153,9 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
       : 'Activity started.';
     const transport = transportAction();
     const form = entry.elements;
+    const isDispatchRequest = !statement && (transport
+      ? isShiftTrigger('start_transport',{p_driver:form.transportDriver.checked,p_patrol:form.transportPatrol.checked})
+      : isShiftTrigger('create_job',{p_view:role,isStatement:statement}));
     const saved = await (transport ? save(() => client.rpc('start_transport', {
       p_option: transport.id, p_post: choicesFor('location').find(post => post.label === location.value)?.id ?? null,
       p_building: building.value || form.exactBuilding.value, p_notes: job.p_notes,
@@ -3159,7 +3164,7 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
       p_driver_note: form.driverNote.value, p_patrol_note: form.patrolNote.value, p_cover_note: form.coverNote.value
     }), 'Transport job posted.') : supervisor ? save(() => client.rpc('start_supervisor_activity', job), confirmation)
       : mutate('create_job', {...job, p_view: role}, confirmation));
-    if (saved && profile === person && !statement && (role === 'post' || transport)) shiftsUI.job();
+    if (saved && profile === person && isDispatchRequest) shiftsUI.requestOrClaim();
     if (saved && profile === person && viewRole === role && generation === submittedFrom + 1) {
       if (role === 'post') {
         title.value = '';
