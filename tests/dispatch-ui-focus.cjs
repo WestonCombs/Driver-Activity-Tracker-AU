@@ -10,7 +10,24 @@ const root = path.resolve(__dirname,'..');
 const edge = process.env.DISPATCH_TEST_EDGE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const mock = String.raw`
 const now = () => new Date().toISOString();
-const role = new URL(location.href).searchParams.get('role');
+const params = new URL(location.href).searchParams;
+const scenario = sessionStorage.getItem('fixture-reload');
+const role = scenario === 'downgrade' ? 'supervisor' : params.get('role');
+const authSession = role && role !== 'anonymous' && scenario !== 'expired'
+  ? {access_token: 'fixture.' + btoa(JSON.stringify({session_id: role + (scenario === 'new-session' ? '-new' : '-session')})) + '.fixture'}
+  : null;
+if (scenario === 'blocked') {
+  const getItem = Storage.prototype.getItem;
+  const setItem = Storage.prototype.setItem;
+  Storage.prototype.getItem = function(key) {
+    if (key.startsWith('dispatch.navigation.')) throw new Error('Storage blocked');
+    return getItem.call(this, key);
+  };
+  Storage.prototype.setItem = function(key, value) {
+    if (key.startsWith('dispatch.navigation.')) throw new Error('Storage blocked');
+    return setItem.call(this, key, value);
+  };
+}
 const id = role + '-synthetic';
 const options = [
   {id:2, category:'location', label:'Synthetic Building A', isBuildingPost:true, building_number:2, buildings:[]},
@@ -19,8 +36,9 @@ const options = [
   {id:5, category:'service', label:'Synthetic check-in', buildings:[]}
 ];
 const fixture = window.fixture = {
-  account: {id, role, roles:[role], session_id:role+'-session', first_name:'Synthetic', last_name:'Staff',
+  account: {id:scenario === 'new-account' ? 'other-synthetic' : id, role, roles:[role], session_id:role+'-session', first_name:'Synthetic', last_name:'Staff',
     name:'Synthetic Staff', selected_profile:role},
+  presenceVisits: 0,
   patrolPost: role==='patrol' ? 2 : null,
   officerMutations: 0,
   adminMutations: [],
@@ -35,15 +53,37 @@ const fixture = window.fixture = {
   }
 };
 fixture.jobs=[fixture.newJob()];
+fixture.audit = [];
+if (scenario?.startsWith('records')) {
+  const created = new Date();
+  created.setDate(created.getDate() - 10);
+  const timestamp = created.toISOString();
+  if (scenario !== 'records-missing') {
+    fixture.jobs.push(fixture.newJob({id:101, title:'Synthetic completed detail', status:'Complete',
+      creator: scenario === 'records-denied' ? 'another-officer' : id,
+      in_recent_requests:true, completed_at:timestamp, history_at:timestamp, created_at:timestamp}));
+  }
+  if (scenario !== 'records-missing') {
+    fixture.jobs.push(...Array.from({length:34}, (_, index) => fixture.newJob({
+      id:200 + index, title:'Synthetic activity ' + index,
+      notes:'Synthetic saved activity detail', created_at:now()
+    })));
+    fixture.audit = Array.from({length:55}, (_, index) => ({
+      id:index + 1, occurred_at:now(), action:'Synthetic audit ' + (index + 1)
+    }));
+  } else {
+    options.splice(options.findIndex(option => option.id === 3), 1);
+  }
+}
 Object.defineProperty(window,'Notification',{value:{permission:'denied'}});
 Object.defineProperty(navigator,'serviceWorker',{value:{getRegistration:async()=>undefined}});
 const result = data => Promise.resolve({data,error:null});
 class Query {
-  constructor(table) {this.table=table;this.filters=[];}
+  constructor(table) {this.table=table;this.filters=[];this.sort=[];}
   select() {return this;}
-  order() {return this;}
-  range() {return this;}
-  limit() {return this;}
+  order(key, {ascending = true} = {}) {this.sort.push([key, ascending]);return this;}
+  range(start, end) {this.bounds=[start,end+1];return this;}
+  limit(count) {this.bounds=[0,count];return this;}
   is(key,value) {this.filters.push(row=>(row[key]??null)===value);return this;}
   not(key) {this.filters.push(row=>row[key]!=null);return this;}
   lt(key,value) {this.filters.push(row=>row[key]<value);return this;}
@@ -52,10 +92,16 @@ class Query {
   single() {return this.then(({data,error})=>({data:data[0],error}));}
   maybeSingle() {return this.then(({data,error})=>({data:data[0]??null,error}));}
   or(list) {
-    this.filters.push(row=>list.split(',').some(condition=>{
-      const [key,op,value]=condition.split('.');
-      return op==='eq' ? String(row[key])===value : op==='is' ? (row[key]??null)===null : op==='not' && row[key]!=null;
-    }));
+    const matches = (row, condition) => {
+      if (condition.startsWith('and(')) return condition.slice(4,-1).split(',').every(part => matches(row, part));
+      const [key, op, ...parts] = condition.split('.');
+      const value = parts.join('.');
+      if (op === 'eq') return String(row[key]) === value;
+      if (op === 'gt') return row[key] != null && (typeof row[key] === 'number' ? row[key] > Number(value) : row[key] > value);
+      if (op === 'is') return row[key] == null;
+      return op === 'not' && row[key] != null;
+    };
+    this.filters.push(row=>list.split(/,(?![^()]*\))/).some(condition=>matches(row,condition)));
     return this;
   }
   eq(key,value) {
@@ -69,7 +115,7 @@ class Query {
   }
   then(resolve,reject) {
     if (this.table==='job_options' && fixture.deferOptions) return fixture.deferOptions.then(()=>result(options)).then(resolve,reject);
-    const rows={job_options:options,jobs:fixture.jobs,tracker_audit:[],tracker_blocks:fixture.blocks}[this.table];
+    const rows={job_options:options,jobs:fixture.jobs,tracker_audit:fixture.audit,tracker_blocks:fixture.blocks}[this.table];
     const data=rows.filter(row=>this.filters.every(f=>f(row)));
     if(this.removing && this.table==='job_options'){
       for(const option of data){
@@ -77,7 +123,17 @@ class Query {
         rows.splice(rows.indexOf(option),1);
       }
     }
-    const snapshot={data:structuredClone(data),error:null,count:data.length};
+    if (scenario?.startsWith('records')) {
+      data.sort((left, right) => {
+        for (const [key, ascending] of this.sort) {
+          if (left[key] < right[key]) return ascending ? -1 : 1;
+          if (left[key] > right[key]) return ascending ? 1 : -1;
+        }
+        return 0;
+      });
+    }
+    const snapshot={data:structuredClone(scenario?.startsWith('records') && this.bounds ? data.slice(...this.bounds) : data),
+      error:null,count:data.length};
     const hold=fixture.holdReads;
     if (hold?.table===this.table && hold.afterMutation===fixture.adminMutations.length &&
       !this.removing && (this.table!=='jobs' || this.openJobs) && hold.reads.length<2) {
@@ -89,16 +145,23 @@ class Query {
 export function createClient() {
   return {
     from: table => new Query(table),
-    auth:{onAuthStateChange:cb=>queueMicrotask(()=>cb('INITIAL_SESSION',{}))},
+    auth:{onAuthStateChange:cb=>queueMicrotask(()=>cb('INITIAL_SESSION',authSession))},
     rpc(name,args={}) {
       if(name==='dispatch_message_alerts' || name==='dispatch_request_alerts') {
         return {abortSignal:()=>result(fixture.events || [])};
       }
       if(name==='dispatch_communicate_unread') return {abortSignal:()=>result(fixture.unreadCommunicate||0)};
+      if(name==='record_shift_presence') fixture.presenceVisits++;
       if(name==='tracker_session') return result(fixture.account);
       if(name==='tracker_profile') return result({...fixture.account,email:'synthetic@example.invalid'});
+      if(name==='current_shift_roster') return result([]);
+      if(name==='staff_directory' || name==='tracker_role_requests') return result([]);
       if(name==='account_status') return result({roles:[role],patrol_post_id:fixture.patrolPost});
-      if(name==='dispatch_messenger') return result(args.p_action==='flags'?{direct:false,files:false}:[]);
+      if(name==='dispatch_messenger') {
+        if (args.p_action === 'flags') return result({direct:false,files:false});
+        if (args.p_action === 'jobs' && scenario === 'records') return result(fixture.jobs.filter(job => job.in_recent_requests));
+        return result([]);
+      }
       if(name==='save_dispatch_profile') fixture.patrolPost=args.p_post_id;
       if(name==='officer_request_action') {
         fixture.officerMutations++;
@@ -194,7 +257,7 @@ async function tab(role,width,height,mobile=false) {
     await wait("document.querySelector('body.dispatch-demo h1')");
     return {...c,run,wait,click};
   }
-  const ready=role==='admin' || role==='supervisor' ? '#records .activity-table' : '#records .item';
+  const ready=role==='anonymous' ? '#login:not([hidden])' : role==='admin' || role==='supervisor' ? '#records .activity-table' : '#records .item';
   await wait("typeof mockRefresh === 'function' && document.querySelector("+JSON.stringify(ready)+")");
   return {...c,run,wait,click};
 }
@@ -517,10 +580,10 @@ async function main(){
   await driver.click('#notificationControls input[value=requests]');
   await driver.wait("mockEnabled('requests')");
   assert(await driver.run("shiftAction.hidden && !shiftDialog.open && deviceAlerts.disabled"));
-  await driver.send('Page.reload');
-  await delay(500);
-  await driver.wait("document.querySelector('#records [data-queue-action=claim]')");
+  await reload(driver, "!profileSettings.hidden && profileSettings.dataset.section === 'notifications'");
   assert(await driver.run("!shiftDialog.open"));
+  await driver.click('#home');
+  await driver.wait("document.querySelector('#records [data-queue-action=claim]')");
   await driver.run("Date.now=()=>Date.parse('2026-12-25T12:00:00-05:00')");
   await driver.click('#records [data-queue-action=claim]');
   await driver.wait("shiftDialog.open && !shiftYes.disabled");
@@ -550,6 +613,151 @@ async function main(){
   await driver.click('#shiftAction');
   assert(await driver.run("!shiftDialog.open && shiftAction.hidden && shiftStatus.textContent.includes('inactive')"));
   console.log('PASS notification settings, phone guides, reload, driver claim, shift selection, consent and early stop');
+  async function reload(t, target) {
+    await t.run('window.beforeReload = true');
+    await t.send('Page.reload');
+    await t.wait("!window.beforeReload && typeof mockRefresh === 'function' && (" + target + ")");
+  }
+  const screenIs = screen => "!document.querySelector('#workspace').hidden && document.querySelector('#workspace').dataset.screen===" + JSON.stringify(screen);
+  for (const role of ['driver', 'post', 'patrol']) {
+    const staff = await tab(role, 390, 844, true);
+    await staff.send('Page.bringToFront');
+    await staff.wait("!dispatchNavigation.querySelector('[data-target=entry]').disabled");
+    await staff.run("entry.elements.notes.value = 'unsaved synthetic draft'");
+    await staff.click('#dispatchNavigation [data-target=entry]');
+    assert.equal(await staff.run("sessionStorage.getItem('dispatch.navigation.v1:/').includes('unsaved synthetic draft')"), false);
+    await reload(staff, "document.activeElement.id === 'formTitle'");
+    assert.equal(await staff.run('entry.elements.notes.value'), '');
+    await staff.click('#recentMenu');
+    await staff.wait(screenIs('recent'));
+    await reload(staff, screenIs('recent'));
+    await staff.click('#manageProfile');
+    await staff.wait("!profileSettings.hidden");
+    await staff.click('#profileSections [data-section=signin]');
+    await reload(staff, "!profileSettings.hidden && profileSettings.dataset.section === 'signin'");
+    assert.equal(await staff.run('fixture.presenceVisits'), 0);
+  }
+  console.log('PASS Officer, Driver and Patrol reload dashboard sections, Recent requests and Settings without saving drafts');
+
+  const adminNav = await tab('admin', 1440, 900);
+  await adminNav.click('#operationsNavigation [data-page=options]');
+  await adminNav.click('#optionTabs [data-dashboard=patrol]');
+  await reload(adminNav, screenIs('options') + " && optionDashboardSelect.value === 'patrol'");
+  await adminNav.click('#operationsNavigation [data-page=roster]');
+  await adminNav.wait("document.querySelector('#roster-jump-patrol')");
+  await adminNav.click('#roster-jump-patrol');
+  await reload(adminNav, "document.activeElement.id === 'roster-heading-patrol'");
+  await adminNav.click('#operationsNavigation [data-page=details]');
+  await adminNav.click('input[name=activityShift][value=day]');
+  await reload(adminNav, screenIs('details') + " && document.querySelector('input[name=activityShift]:checked').value === 'day'");
+  for (const page of ['accounts', 'roles', 'audit']) {
+    await adminNav.click('#operationsNavigation [data-page=' + page + ']');
+    await reload(adminNav, screenIs(page));
+  }
+  await adminNav.run("sessionStorage.setItem('fixture-reload','downgrade')");
+  await reload(adminNav, screenIs('details'));
+  assert(await adminNav.run("document.querySelector('[data-page=audit]').hidden"));
+  console.log('PASS Admin Configuration, roster, Activity shift, Accounts, Permissions and Audit reload, with Supervisor fallback after downgrade');
+
+  for (const scenario of ['new-session', 'new-account', 'expired', 'blocked', 'invalid', 'unauthorized']) {
+    const staff = await tab('supervisor', 1440, 900);
+    await staff.click('#operationsNavigation [data-page=roster]');
+    await staff.wait(screenIs('roster'));
+    if (scenario === 'invalid' || scenario === 'unauthorized') {
+      await staff.run(scenario === 'invalid'
+        ? "sessionStorage.setItem('dispatch.navigation.v1:/', '{')"
+        : "const key = 'dispatch.navigation.v1:/'; const state = JSON.parse(sessionStorage.getItem(key)); state.screen = 'accounts'; sessionStorage.setItem(key, JSON.stringify(state))");
+      // Skip pagehide's valid saved state to simulate a corrupted entry at boot.
+      await staff.run("Storage.prototype.setItem = () => {}");
+    } else {
+      await staff.run("sessionStorage.setItem('fixture-reload'," + JSON.stringify(scenario) + ")");
+    }
+    await reload(staff, scenario === 'expired' ? '!login.hidden' : screenIs('details'));
+    if (scenario === 'expired') assert.equal(await staff.run("sessionStorage.getItem('dispatch.navigation.v1:/')"), null);
+  }
+  const missing = await tab('driver', 390, 844, true);
+  await missing.run("fixture.jobs.push(fixture.newJob({id:3,driver:fixture.account.id,driver_session:fixture.account.session_id,status:'In progress'})); mockRefresh()");
+  await missing.click('#dispatchNavigation [data-target=active]');
+  assert(await missing.run("document.activeElement === active.querySelector('h3')"));
+  await reload(missing, screenIs('driver') + " && !dispatchNavigation.querySelector('[data-target=entry]').disabled");
+  assert(await missing.run("dispatchNavigation.querySelector('[data-target=active]').hidden && !active.contains(document.activeElement)"));
+  console.log('PASS missing section, session change, account change, expiry and storage failures fall back safely');
+
+  const anonymous = await tab('anonymous', 390, 844, true);
+  await anonymous.click('#register');
+  await anonymous.run("signup.elements.first_name.value = 'Unsaved synthetic name'");
+  await reload(anonymous, '!signup.hidden');
+  assert.equal(await anonymous.run('signup.elements.first_name.value'), '');
+  await anonymous.click('#backLogin');
+  await reload(anonymous, '!login.hidden');
+  await anonymous.click('a.access-recovery-link');
+  await anonymous.wait('!forgotPassword.hidden');
+  await reload(anonymous, '!forgotPassword.hidden');
+  console.log('PASS signup and forgot-password routes reload without saving drafts');
+  const completed = await tab('post', 390, 844, true);
+  await completed.send('Page.bringToFront');
+  await completed.run("sessionStorage.setItem('fixture-reload','records')");
+  await reload(completed, screenIs('post'));
+  await completed.click('#messengerLaunch');
+  await completed.wait("document.querySelector('.messenger-row')");
+  await completed.click('.messenger-row');
+  await completed.wait("!document.querySelector('#messengerJobLink').hidden");
+  await completed.click('#messengerJobLink');
+  const completedFocused = "document.activeElement.matches('.completed-job') && document.activeElement.textContent.includes('Synthetic completed detail')";
+  await completed.wait(completedFocused);
+  await reload(completed, completedFocused);
+  await completed.run("sessionStorage.setItem('fixture-reload','records-denied')");
+  await reload(completed, screenIs('recent') + " && notice.textContent.includes('no longer available')");
+  assert(await completed.run("!document.querySelector('.completed-job') && JSON.parse(sessionStorage.getItem('dispatch.navigation.v1:/')).job === undefined"));
+  await completed.run("sessionStorage.setItem('fixture-reload','records')");
+  await reload(completed, screenIs('recent') + " && document.querySelector('.completed-job')");
+  await completed.run("document.querySelector('.completed-job').tabIndex = -1; document.querySelector('.completed-job').focus(); sessionStorage.setItem('fixture-reload','records-missing')");
+  await reload(completed, screenIs('recent') + " && notice.textContent.includes('no longer available')");
+  console.log('PASS completed Messenger link restores the exact authorized record and falls back for missing or unassigned jobs');
+
+  const activity = await tab('admin', 390, 844, true);
+  await activity.send('Page.bringToFront');
+  await activity.run("sessionStorage.setItem('fixture-reload','records')");
+  await reload(activity, screenIs('details') + " && document.querySelector('.activity-record')");
+  await activity.run("const date = new Date(); activityDate.value = [date.getFullYear(), date.getMonth()+1, date.getDate()].map(part => String(part).padStart(2,'0')).join('-'); activityDate.dispatchEvent(new Event('change'));");
+  await activity.click('input[name=activityShift][value=day]');
+  await activity.wait("[...document.querySelectorAll('#records button')].some(button => button.textContent === 'Older history')");
+  await activity.run("[...document.querySelectorAll('#records button')].find(button => button.textContent === 'Older history').click()");
+  await activity.wait("document.querySelector('[data-activity-record-id=\"200\"]')");
+  await activity.click('[data-activity-record-id="200"] summary');
+  await reload(activity, "document.querySelector('[data-activity-record-id=\"200\"]')?.open && document.activeElement.matches('[data-activity-record-id=\"200\"] summary')");
+  assert(await activity.run("!sessionStorage.getItem('dispatch.navigation.v1:/').includes('Synthetic saved activity detail')"));
+  await activity.run("sessionStorage.setItem('fixture-reload','records-missing')");
+  await reload(activity, screenIs('details') + " && document.querySelector('.activity-record')");
+  assert(await activity.run("!document.querySelector('[data-activity-record-id=\"200\"]') && JSON.parse(sessionStorage.getItem('dispatch.navigation.v1:/')).page === 0"));
+
+  await activity.run("sessionStorage.setItem('fixture-reload','records')");
+  await reload(activity, screenIs('details'));
+  await activity.click('#operationsNavigation [data-page=audit]');
+  await activity.wait("document.querySelector('[data-audit-direction=older]')");
+  await activity.click('[data-audit-direction=older]');
+  await activity.wait("document.querySelector('[data-audit-direction=newer]')");
+  await activity.click('#auditRecords .audit-jump');
+  await reload(activity, "document.activeElement?.textContent === 'Active blocks' && document.querySelector('[data-audit-direction=newer]')");
+  await activity.click('#operationsNavigation [data-page=options]');
+  await activity.click('#optionTabs [data-dashboard=location]');
+  await activity.wait("document.querySelector('[data-option-id=\"3\"]')");
+  await activity.click('[data-option-id="3"]');
+  await activity.run("document.querySelector('#optionManager input[name=label]').value = 'Unsaved synthetic option'");
+  await reload(activity, "document.querySelector('#optionManager')?.dataset.editorOpen && document.querySelector('#optionManager input[name=label]').value === 'Synthetic Building B'");
+  assert(await activity.run("!sessionStorage.getItem('dispatch.navigation.v1:/').includes('Unsaved synthetic option')"));
+  await activity.run("sessionStorage.setItem('fixture-reload','records-missing')");
+  await reload(activity, screenIs('options') + " && document.querySelector('#optionList').children.length > 0");
+  assert(await activity.run("!document.querySelector('#optionManager').dataset.editorOpen && !document.querySelector('[data-option-id=\"3\"]')"));
+  await activity.run("sessionStorage.setItem('fixture-reload','records')");
+  await reload(activity, screenIs('options'));
+  await activity.click('#operationsNavigation [data-page=audit]');
+  await activity.wait("document.querySelector('#auditRecords .audit-jump')");
+  await activity.click('#auditRecords .audit-jump');
+  await activity.run("sessionStorage.setItem('fixture-reload','downgrade')");
+  await reload(activity, screenIs('details'));
+  assert(await activity.run("document.querySelector('[data-page=audit]').hidden && !document.activeElement.closest('#auditPanel')"));
+  console.log('PASS expanded Activity and history pagination, Audit section and downgrade, and Configuration item and missing-item fallback');
   for(const t of tabs) assert.deepEqual(t.errors,[]);
 }
 main().catch(error=>{console.error(error.stack);process.exitCode=1;}).finally(()=>{

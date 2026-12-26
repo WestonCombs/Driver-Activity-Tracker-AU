@@ -24,11 +24,9 @@ const operationsNavigation = get('operationsNavigation');
 dispatchNavigation.onclick = event => {
   const button = event.target.closest('button[data-target]');
   if (!button) return;
-  const heading = get(button.dataset.target).querySelector('h3');
-  if (heading) {
-    heading.tabIndex = -1;
-    heading.focus({preventScroll: true});
-    heading.scrollIntoView({block: 'start'});
+  if (jumpToSection(get(button.dataset.target).querySelector('h3'))) {
+    navigationSection = button.dataset.target;
+    rememberNavigation();
   }
 };
 const { title, location, building, notes } = Object.fromEntries(
@@ -66,7 +64,9 @@ let activitySelection;
 let pendingActivityDate;
 let supervisorActivityKey;
 let recentWeek;
-let recentJob;
+let recentJobId, pendingRecentJobId;
+let activityRecordId, pendingActivityRecordId;
+let pendingOptionId;
 let recentErrorNotice = '';
 
 function dateKey(date) {
@@ -109,6 +109,7 @@ function selectActivity(selection) {
       : shiftTimeFormat.formatRange(start, end);
   get('previousDate').disabled = get('nextDate').disabled = true;
   expandedJobs.clear();
+  activityRecordId = pendingActivityRecordId = undefined;
   page = 0;
   previousRows = '';
   get('records').replaceChildren();
@@ -121,6 +122,67 @@ let catalogState;
 let auditPage = 0;
 let selectedBlock;
 let loadedSessionId;
+let navigationSection;
+let openProfileSettings;
+const navigationKey = 'dispatch.navigation.v1:' + window.location.pathname;
+const profileSections = ['appearance', 'name', 'signin', 'notifications'];
+
+function jumpToSection(heading) {
+  if (!heading?.getClientRects().length) return false;
+  heading.tabIndex = -1;
+  heading.focus({preventScroll: true});
+  heading.scrollIntoView({block: 'start'});
+  return true;
+}
+
+function rememberNavigation(scroll = undefined) {
+  if (!loadedSessionId || !profile?.id || !screen) return;
+  const state = {account: profile.id, session: loadedSessionId, role: activeProfile,
+    view: viewRole, screen, section: navigationSection, scroll};
+  if (screen === 'details' && activitySelection && (activitySelection.manual || activityRecordId || page)) {
+    state.activity = {date: activitySelection.date, shift: activitySelection.shift};
+  }
+  if (screen === 'recent') {
+    state.week = recentWeek;
+    state.job = recentJobId;
+  }
+  if (screen === 'details') state.job = activityRecordId;
+  if (screen === 'options') {
+    state.option = pendingOptionId ?? (optionManager.dataset.editorOpen ? optionEditorSource : undefined);
+  }
+  if (['recent', 'details', 'audit'].includes(screen)) state.page = screen === 'audit' ? auditPage : page;
+  try { sessionStorage.setItem(navigationKey, JSON.stringify(state)); }
+  catch { /* Navigation still works when storage is disabled. */ }
+}
+
+window.addEventListener('pagehide', () => rememberNavigation(window.scrollY));
+window.history.scrollRestoration = 'manual';
+
+function savedNavigation(homeRole) {
+  let state;
+  try { state = JSON.parse(sessionStorage.getItem(navigationKey)); }
+  catch { return null; }
+  if (!loadedSessionId || !profile?.id || state?.account !== profile.id ||
+      state.session !== loadedSessionId || state.role !== activeProfile || state.view !== homeRole) return null;
+  if (['profile', 'recent', homeRole].includes(state.screen) && state.screen !== 'operations') return state;
+  if (homeRole !== 'operations' || !elevated()) return null;
+  if (['details', 'roster', 'roles', 'options'].includes(state.screen)) return state;
+  if (activeProfile === 'admin' && profile.role === 'admin' && ['accounts', 'audit'].includes(state.screen)) return state;
+  return null;
+}
+
+const navigationId = value => Number.isSafeInteger(value) && value > 0 ? value : undefined;
+const navigationPage = value => Number.isSafeInteger(value) && value >= 0 && value <= 10000 ? value : 0;
+
+function validNavigationDate(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    dateKey(dateAt(value)) === value && value <= dateKey(new Date());
+}
+
+function clearNavigation() {
+  try { sessionStorage.removeItem(navigationKey); }
+  catch { /* Storage may be disabled. */ }
+}
 let profileReturn;
 const appUrl = window.location.origin + window.location.pathname;
 let recoveryToken = new URLSearchParams(window.location.hash.slice(1)).get('recovery_token');
@@ -611,6 +673,7 @@ function openOptionEditor(option = null) {
   optionEditorSource = option?.id;
   editOption(option);
   optionManager.dataset.editorOpen = 'true';
+  rememberNavigation();
   if (compactOptions.matches) {
     editor.scrollIntoView({block: 'start'});
     get('optionEditorTitle').focus({preventScroll: true});
@@ -622,6 +685,7 @@ function openOptionEditor(option = null) {
 function backToOptions() {
   if (busy) return;
   delete optionManager.dataset.editorOpen;
+  rememberNavigation();
   const row = get('optionList').querySelector(`[data-option-id="${optionEditorSource}"]`);
   const target = row || get('addOption');
   target.focus({preventScroll: true});
@@ -630,7 +694,12 @@ function backToOptions() {
 
 function showOptionDashboard(dashboard) {
   optionDashboard = dashboard;
+  pendingOptionId = undefined;
   delete optionManager.dataset.editorOpen;
+  if (screen === 'options') {
+    navigationSection = dashboard;
+    rememberNavigation();
+  }
   get('optionDashboardSelect').value = dashboard;
   get('optionOrderStatus').textContent = '';
   for (const button of get('optionTabs').querySelectorAll('button')) {
@@ -940,7 +1009,7 @@ function markAccountMenuScreen(currentScreen) {
   }
 }
 
-async function showView(role, nextScreen = role === 'operations' ? 'details' : role, selection = currentSelection(), job) {
+async function showView(role, nextScreen = role === 'operations' ? 'details' : role, selection = currentSelection(), jobId, restore) {
   if (additionalActivityDialog.open) additionalActivityDialog.close('no');
   clearRecentHistoryError();
   closeProfileSettings();
@@ -955,8 +1024,12 @@ async function showView(role, nextScreen = role === 'operations' ? 'details' : r
   ++generation;
   previousRows = '';
   page = 0;
-  recentJob = job;
-  recentWeek = job ? weekStart(new Date(job.completedAt)) : undefined;
+  recentJobId = pendingRecentJobId = screen === 'recent' ? navigationId(jobId ?? restore?.job) : undefined;
+  recentWeek = undefined;
+  if (screen === 'recent' && validNavigationDate(restore?.week) &&
+      weekStart(dateAt(restore.week)) === restore.week) recentWeek = restore.week;
+  navigationSection = undefined;
+  pendingOptionId = undefined;
   const preview = elevated() && role !== 'operations';
   const operator = role === 'operations';
   operationsNavigation.hidden = !operator || !elevated();
@@ -980,7 +1053,7 @@ async function showView(role, nextScreen = role === 'operations' ? 'details' : r
   get('directory').hidden = !['roles','accounts'].includes(screen);
   get('auditPanel').hidden = screen !== 'audit';
   get('blockEditor').hidden = true;
-  auditPage = 0;
+  auditPage = screen === 'audit' ? navigationPage(restore?.page) : 0;
   get('active').replaceChildren();
   supervisorActivityKey = undefined;
   get('supervisorRequests').hidden = !supervisorHome();
@@ -1018,9 +1091,41 @@ async function showView(role, nextScreen = role === 'operations' ? 'details' : r
   get('submitJob').disabled = true;
   get('previewStatus').hidden = !preview || operatorMultiUserControls;
   if (role !== 'operations' || supervisorHome()) syncEntryOptions();
-  else if (screen === 'options') showOptionDashboard('post');
+  else if (screen === 'options') {
+    showOptionDashboard(Object.hasOwn(optionDashboards, restore?.section) ? restore.section : 'post');
+  }
+  if (screen === 'options') pendingOptionId = navigationId(restore?.option);
+  if (screen === 'audit' && ['events', 'blocks'].includes(restore?.section)) navigationSection = restore.section;
+  if (screen === 'recent' || screen === 'details') page = navigationPage(restore?.page);
+  if (screen === 'details') {
+    activityRecordId = pendingActivityRecordId = navigationId(restore?.job);
+    if (activityRecordId) expandedJobs.add(activityRecordId);
+  }
+  rememberNavigation();
   const person = profile;
   await refresh();
+  if (restore?.section && profile === person && viewRole === role && screen === nextScreen) {
+    const section = restore.section;
+    const dashboard = screen === role && !operator && ['active', 'records', 'entry'].includes(section);
+    const roster = screen === 'roster' && ['driver', 'patrol', 'post'].includes(section);
+    const audit = screen === 'audit' && ['events', 'blocks'].includes(section);
+    const heading = dashboard ? get(section).querySelector('h3')
+      : roster ? get('roster-heading-' + section)
+      : audit && (section === 'events' || get('activeBlocks').querySelector('.audit-table'))
+        ? get(section === 'events' ? 'auditRecords' : 'activeBlocks').querySelector('h2') : null;
+    if (jumpToSection(heading)) {
+      navigationSection = section;
+      rememberNavigation();
+    }
+    if ((dashboard || roster || audit) && !heading?.getClientRects().length) {
+      navigationSection = undefined;
+      rememberNavigation();
+      restore = undefined;
+    }
+  }
+  if (profile === person && viewRole === role && screen === nextScreen &&
+      !navigationId(restore?.job) && !navigationId(restore?.option) && Number.isFinite(restore?.scroll) &&
+      restore.scroll >= 0) window.scrollTo(0, restore.scroll);
   if (profile === person && viewRole === role && screen === nextScreen && !operator && canWork()) {
     const post = officerWorkLocation();
     await client.rpc('record_shift_presence', {
@@ -1180,8 +1285,10 @@ async function refreshShiftRoster(current) {
     shortcut.id = 'roster-jump-' + role;
     shortcut.append(node('strong', String(staff.length)), node('span', shortLabel));
     shortcut.onclick = () => {
-      heading.scrollIntoView({block: 'start'});
-      heading.focus({preventScroll: true});
+      if (jumpToSection(heading)) {
+        navigationSection = role;
+        rememberNavigation();
+      }
     };
     shortcuts.append(shortcut);
     if (!staff.length) {
@@ -1912,17 +2019,25 @@ function deleteButton(job) {
 
 const canDelete = job => elevated() && job.status !== 'Complete' && !job.deleted_at;
 
+function changeHistoryPage(next) {
+  page = next;
+  recentJobId = pendingRecentJobId = undefined;
+  activityRecordId = pendingActivityRecordId = undefined;
+  rememberNavigation();
+  refresh();
+}
+
 function appendPaging(wrap, historyPage, hasNext) {
   if (!historyPage && !hasNext) return;
   const paging = node('div', '', 'toolbar');
   if (historyPage > 0) {
     const newer = node('button', 'Newer history', 'secondary');
-    newer.onclick = () => { page--; refresh(); };
+    newer.onclick = () => changeHistoryPage(page - 1);
     paging.append(newer);
   }
   if (hasNext) {
     const older = node('button', 'Older history', 'secondary');
-    older.onclick = () => { page++; refresh(); };
+    older.onclick = () => changeHistoryPage(page + 1);
     paging.append(older);
   }
   wrap.append(paging);
@@ -1969,10 +2084,20 @@ function activityRecordCard(job, values) {
   record.open = expandedJobs.has(job.id);
   record.ontoggle = () => {
     if (!record.isConnected) return;
-    if (record.open) expandedJobs.add(job.id);
-    else expandedJobs.delete(job.id);
+    if (record.open) {
+      expandedJobs.add(job.id);
+      if (record.contains(document.activeElement)) activityRecordId = job.id;
+    } else {
+      expandedJobs.delete(job.id);
+      if (activityRecordId === job.id) activityRecordId = undefined;
+    }
+    rememberNavigation();
   };
   const summary = node('summary', '', 'activity-record-summary');
+  summary.onclick = () => {
+    activityRecordId = record.open ? undefined : job.id;
+    rememberNavigation();
+  };
   const identity = node('span', '', 'activity-record-identity');
   identity.append(node('small', id + ' · ' + type, 'muted'), node('strong', title));
   if (location !== '—') identity.append(node('span', location, 'muted'));
@@ -2140,6 +2265,11 @@ async function refreshAudit(current) {
     say('Could not load the audit log or active blocks.');
     return;
   }
+  if (auditPage && !events.data.length) {
+    auditPage = 0;
+    rememberNavigation();
+    return refreshAudit(current);
+  }
   const key = JSON.stringify([auditPage, events.data, blocks.data]);
   if (key === previousRows) return;
   previousRows = key;
@@ -2168,13 +2298,13 @@ async function refreshAudit(current) {
   if (auditPage > 0) {
     const newer = node('button', 'Newer events', 'secondary');
     newer.dataset.auditDirection = 'newer';
-    newer.onclick = () => { auditPage--; refresh(); };
+    newer.onclick = () => { auditPage--; rememberNavigation(); refresh(); };
     paging.append(newer);
   }
   if (events.data.length > 50) {
     const older = node('button', 'Older events', 'secondary');
     older.dataset.auditDirection = 'older';
-    older.onclick = () => { auditPage++; refresh(); };
+    older.onclick = () => { auditPage++; rememberNavigation(); refresh(); };
     paging.append(older);
   }
   if (paging.childElementCount) audit.append(paging);
@@ -2208,8 +2338,10 @@ async function refreshAudit(current) {
       const jump = node('button', 'Go to ' + to.textContent.toLowerCase(), 'inline-link audit-jump');
       jump.type = 'button';
       jump.onclick = () => {
-        to.scrollIntoView({block: 'start'});
-        to.focus({preventScroll: true});
+        if (jumpToSection(to)) {
+          navigationSection = to === heading ? 'events' : 'blocks';
+          rememberNavigation();
+        }
       };
       from.replaceWith(controls);
       controls.append(from, jump);
@@ -2229,7 +2361,7 @@ function weekStart(date) {
 function openCompletedJob(job) {
   if (!profile || !viewRole) return;
   closeMenus();
-  showView(viewRole, 'recent', undefined, job);
+  showView(viewRole, 'recent', undefined, job.id);
 }
 
 function completedJobCard(job) {
@@ -2273,14 +2405,24 @@ function recentHistoryError(error) {
   say(recentErrorNotice);
 }
 
-async function loadRecentHistory({actor, start, end, target, historyPage}, participants) {
+async function loadRecentHistory({actor, week, targetId, historyPage}, participants) {
   const completed = (columns, options) => client.from('jobs').select(columns, options)
     .eq('status', 'Complete').or(participants.map(role => role + '.eq.' + actor).join(','));
+  let target;
+  if (targetId) {
+    const item = await completed('id,history_at').eq('id', targetId).maybeSingle();
+    if (item.error) return {error: item.error};
+    target = item.data;
+    historyPage = 0;
+    if (target) week = weekStart(new Date(target.history_at));
+  }
+  const start = dateAt(week).toISOString();
+  const end = dateAt(week, 7 * 24).toISOString();
   if (target) {
     // Fetch at most one ID so PostgREST can return a useful error body, unlike HEAD.
     const {count, error} = await completed('id', {count: 'exact'})
       .gte('history_at', start).lt('history_at', end)
-      .or(`history_at.gt.${target.completedAt},and(history_at.eq.${target.completedAt},id.gt.${target.id})`).limit(1);
+      .or(`history_at.gt.${target.history_at},and(history_at.eq.${target.history_at},id.gt.${target.id})`).limit(1);
     if (error) return {error};
     historyPage = Math.floor(count / activityPageSize);
   }
@@ -2291,15 +2433,13 @@ async function loadRecentHistory({actor, start, end, target, historyPage}, parti
     completed('history_at').lt('history_at', start).order('history_at', {ascending: false}).limit(1),
     completed('history_at').gte('history_at', end).order('history_at', {ascending: true}).limit(1)
   ]);
-  return {result, earlier, later, historyPage, error: result.error || earlier.error || later.error};
+  return {result, earlier, later, historyPage, week, error: result.error || earlier.error || later.error};
 }
 
 async function refreshRecent(current) {
   const todayWeek = weekStart(new Date());
-  const week = recentWeek || todayWeek;
-  const target = recentJob;
-  const query = {actor: profile.id, start: dateAt(week).toISOString(),
-    end: dateAt(week, 7 * 24).toISOString(), target, historyPage: page};
+  const targetId = pendingRecentJobId;
+  const query = {actor: profile.id, week: recentWeek || todayWeek, targetId, historyPage: page};
   const participants = ['creator', 'driver', 'patrol', 'supervisor', 'deleted_by'];
   let history;
   // Preserve account filtering when opening history against an older schema.
@@ -2312,16 +2452,25 @@ async function refreshRecent(current) {
   }
   if (history.error) return recentHistoryError(history.error);
   clearRecentHistoryError();
-  const {result, earlier, later, historyPage} = history;
+  const {result, earlier, later, historyPage, week} = history;
   page = historyPage;
-  recentJob = undefined;
+  if (page && !result.data.length) {
+    page = 0;
+    pendingRecentJobId = recentJobId = undefined;
+    rememberNavigation();
+    return refreshRecent(current);
+  }
+  recentWeek = week === todayWeek ? undefined : week;
+  pendingRecentJobId = undefined;
   const jobs = result.data.slice(0, activityPageSize);
+  if (recentJobId && !jobs.some(job => job.id === recentJobId)) recentJobId = undefined;
+  rememberNavigation();
   const hasNext = result.data.length > activityPageSize;
   const previousWeek = earlier.data.length ? weekStart(new Date(earlier.data[0].history_at)) : null;
   const nextWeek = later.data.length ? weekStart(new Date(later.data[0].history_at)) : week < todayWeek ? todayWeek : null;
   updateUnreadBadges(jobs);
   const key = JSON.stringify([week, page, jobs, hasNext, previousWeek, nextWeek, canWork()], omitUnreadCounts);
-  if (!target && key === previousRows) return;
+  if (!targetId && key === previousRows) return;
   previousRows = key;
   const records = get('records');
   const focusedDirection = records.contains(document.activeElement) && document.activeElement.dataset.weekDirection;
@@ -2334,8 +2483,7 @@ async function refreshRecent(current) {
     button.disabled = !next;
     button.onclick = () => {
       recentWeek = next === todayWeek ? undefined : next;
-      page = 0;
-      refresh();
+      changeHistoryPage(0);
     };
     return button;
   };
@@ -2346,7 +2494,7 @@ async function refreshRecent(current) {
   const next = weekButton('next', '→', 'Next week', nextWeek);
   weeks.append(previous, range, next);
   records.replaceChildren(node('h3', 'Completed jobs'), weeks);
-  if (focusedDirection && !target) {
+  if (focusedDirection && !targetId) {
     const button = focusedDirection === 'previous' ? previous : next;
     (button.disabled ? range : button).focus();
   }
@@ -2363,11 +2511,15 @@ async function refreshRecent(current) {
     }
     const card = completedJobCard(job);
     group.append(card);
-    if (job.id === target?.id) focusedJob = card;
+    card.addEventListener('focusin', () => {
+      recentJobId = job.id;
+      rememberNavigation();
+    });
+    if (job.id === targetId) focusedJob = card;
   }
   if (!jobs.length) records.append(node('p', 'No jobs were completed this week.', 'empty-state'));
   appendPaging(records, page, hasNext);
-  if (target) {
+  if (targetId) {
     if (focusedJob) {
       focusedJob.tabIndex = -1;
       focusedJob.focus();
@@ -2439,6 +2591,13 @@ async function refreshActivity(current) {
     say('Could not refresh activity. Check your connection.');
     return;
   }
+  if (page && !records.data.length) {
+    page = 0;
+    activityRecordId = pendingActivityRecordId = undefined;
+    expandedJobs.clear();
+    rememberNavigation();
+    return refreshActivity(current);
+  }
   const previous = earlier.data[0] && dateKey(new Date(earlier.data[0].created_at));
   const next = selection.date < today && (later.data[0] ? dateKey(new Date(later.data[0].created_at)) : today);
   get('activityDate').max = today;
@@ -2470,7 +2629,17 @@ async function refreshActivity(current) {
   const focused = document.activeElement;
   const focusedDelete = recordsPanel.contains(focused) ? focused.dataset.deleteJob : undefined;
   const headingFocused = focused && focused === recordsPanel.querySelector('h2');
+  if (activityRecordId && ![...jobs, ...others].some(job => job.id === activityRecordId)) {
+    expandedJobs.delete(activityRecordId);
+    activityRecordId = undefined;
+    rememberNavigation();
+  }
   recordsPanel.replaceChildren(...content);
+  if (pendingActivityRecordId) {
+    const record = recordsPanel.querySelector('[data-activity-record-id="' + pendingActivityRecordId + '"] summary');
+    jumpToSection(record);
+    pendingActivityRecordId = undefined;
+  }
   if (headingFocused) focusActionTarget(recordsPanel.querySelector('h2'));
   if (focusedDelete) {
     focusActionTarget(...recordsPanel.querySelectorAll(`[data-delete-job="${focusedDelete}"]`),
@@ -2557,6 +2726,7 @@ async function refreshSupervisorActivity(current) {
 function changeActivity(selection) {
   say('');
   selectActivity({...selection, manual: true});
+  rememberNavigation();
   refresh();
 }
 
@@ -2568,6 +2738,7 @@ async function chooseActivityDate(event) {
   pendingActivityDate = undefined;
   if (date === selection.date) {
     selection.manual = true;
+    rememberNavigation();
     return;
   }
   if (date === today) {
@@ -2715,7 +2886,15 @@ async function refresh() {
   get('previewStatus').hidden = !elevated() || viewRole === 'operations' || operatorMultiUserControls;
   renderPatrolPost(access.data);
   if (catalogState === 'shared' && controls.error) say('Could not load preview settings.');
-  if (managing) return;
+  if (managing) {
+    if (pendingOptionId && !available.error) {
+      const option = dashboardOptions().find(option => option.id === pendingOptionId);
+      pendingOptionId = undefined;
+      if (option) openOptionEditor(option);
+      else rememberNavigation();
+    }
+    return;
+  }
   if (result.error) {
     showQueueNotice(previousRows || get('records').querySelector('.item, .empty-state') ? 'stale' : 'error');
     if (!canWork()) {
@@ -2846,6 +3025,7 @@ async function showSession(session) {
   editor.hidden = true;
   get('screen').textContent = 'Staff sign-in';
   entry.reset();
+  if (!session) clearNavigation();
   if (recoveryToken || recoveryAuth) {
     accountMenu.hidden = true;
     showAccessScreen('resetPassword', false);
@@ -2854,7 +3034,7 @@ async function showSession(session) {
   if (!session) {
     const page = new URLSearchParams(window.location.search).get('page');
     showAccessScreen(page === 'forgot-password' ? 'forgotPassword'
-      : waitingForApproval ? 'approvalPending' : 'login', false);
+      : waitingForApproval ? 'approvalPending' : page === 'signup' ? 'signup' : 'login', false);
     return;
   }
   waitingForApproval = false;
@@ -2878,7 +3058,27 @@ async function showSession(session) {
   get('manageProfile').hidden = false;
   say('');
   activeProfile = profile.roles.includes(profile.selected_profile) ? profile.selected_profile : profile.role;
-  await showView(['admin','supervisor'].includes(activeProfile) ? 'operations' : activeProfile);
+  const homeRole = ['admin', 'supervisor'].includes(activeProfile) ? 'operations' : activeProfile;
+  const saved = savedNavigation(homeRole);
+  const selection = validNavigationDate(saved?.activity?.date) && Object.hasOwn(shifts, saved.activity.shift)
+    ? {date: saved.activity.date, shift: saved.activity.shift, manual: true} : undefined;
+  if (saved?.screen === 'profile') {
+    viewRole = homeRole;
+    const opened = await openProfileSettings(
+      profileSections.includes(saved.section) ? saved.section : 'appearance'
+    );
+    if (opened) {
+      get('recentMenu').hidden = false;
+      get('openShiftRoster').hidden = !elevated();
+      renderProfiles();
+      if (Number.isFinite(saved.scroll) && saved.scroll >= 0) window.scrollTo(0, saved.scroll);
+      await refresh();
+    } else if (current === generation && profile === data) {
+      await showView(homeRole);
+    }
+    return;
+  }
+  await showView(homeRole, saved?.screen, selection, undefined, saved);
 }
 
 if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
@@ -2971,6 +3171,7 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
   activityFilters.onclick = event => {
     if (event.target.name === 'activityShift' && event.target.value === activitySelection.shift) {
       activitySelection.manual = true;
+      rememberNavigation();
     }
   };
   get('activityDate').onchange = chooseActivityDate;
@@ -3593,6 +3794,8 @@ function setupProfileSettings() {
   const sections = get('profileSections');
   function showSection(section) {
     settings.dataset.section = section;
+    navigationSection = section;
+    rememberNavigation();
     for (const button of sections.querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(button.dataset.section === section));
     }
@@ -3633,7 +3836,7 @@ function setupProfileSettings() {
     }
   }
 
-  get('manageProfile').onclick = async () => {
+  openProfileSettings = async section => {
     if (!profile) return;
     closeMenus();
     if (screen === 'profile') return;
@@ -3654,7 +3857,7 @@ function setupProfileSettings() {
     alerts.render();
     alertSound.render();
     shiftsUI.render();
-    showSection(settings.dataset.section);
+    showSection(profileSections.includes(section) ? section : settings.dataset.section);
     for (const form of nameForms) {
       const input = form.elements[form.dataset.name];
       input.defaultValue = input.value = data[form.dataset.name] ?? '';
@@ -3668,7 +3871,10 @@ function setupProfileSettings() {
     say('');
     get('screen').textContent = 'Settings';
     get('screen').focus();
+    return true;
   };
+
+  get('manageProfile').onclick = () => openProfileSettings();
 
   for (const form of nameForms) {
     const key = form.dataset.name;
@@ -3735,11 +3941,13 @@ function setupAccounts() {
   get('register').onclick = () => {
     get('login').reset();
     say('');
+    window.history.replaceState(null, '', appUrl + '?page=signup');
     showAccessScreen('signup');
   };
   get('backLogin').onclick = () => {
     signup.reset();
     say('');
+    window.history.replaceState(null, '', appUrl);
     showAccessScreen('login');
   };
 
@@ -3759,6 +3967,7 @@ function setupAccounts() {
     if (signup.hidden) return;
     if (error) return say(accountEmailError(error));
     signup.reset();
+    window.history.replaceState(null, '', appUrl);
     showAccessScreen('accountRequested');
   }, ready);
 
