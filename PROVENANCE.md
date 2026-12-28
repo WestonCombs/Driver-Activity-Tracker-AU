@@ -1,6 +1,6 @@
 # Source provenance and publication review
 
-This single-commit snapshot derives from handoff candidate b50071fcea06ecc6372c59c8ba266d0c3c4df0d0. Its primary application comes from 41271d49e4c2bc7ed4c223a200cfd54b07ee3d44 with the opt-out change from 1a4066481c47f37348c94bcf4ccd95081819a9fe. The source map records the variant origins. This snapshot has its own history.
+The initial minimized snapshot derives from handoff candidate b50071fcea06ecc6372c59c8ba266d0c3c4df0d0. Its primary application comes from 41271d49e4c2bc7ed4c223a200cfd54b07ee3d44 with the opt-out change from 1a4066481c47f37348c94bcf4ccd95081819a9fe. The source map records the variant origins. The handoff history starts with that minimized snapshot and records subsequent corrections.
 
 The walkthrough commit 5facdd76958006edbe551353d36de7466fc46ed9 introduced its three guide PNGs in the local Git history. The setup variant's two PNGs came from untracked files in that local working copy. These observations establish where the files were copied from. The local repository trees and variant materials reviewed provide no source redistribution license or illustration permission record. Public publication is blocked until the owner confirms authority for copied source and assets, including any third-party material in the illustrations, or clears replacement assets. The PNG files remain in this local candidate so the original flows can be reviewed.
 
