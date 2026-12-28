@@ -2,15 +2,25 @@
 
 Resume work on job requests, responder activity, rosters and team messaging. The application at the root is the mobile refresh with the account-scoped alert opt-out fix. Keep each comparison variant separate until its behavior and tests have been reviewed. See [BRANCHES.md](BRANCHES.md) for the source map.
 
-## Open the bundle
+## Open the handoff
 
-The bundle contains one branch and has no HEAD. Select the branch explicitly.
+After the handoff branch is published to GitHub, select it explicitly.
 
 ```sh
-git clone --branch handoff/mobile-refresh AU-Dispatch-Hub-Handoff-Minimized.bundle au-dispatch-handoff
+git clone --branch handoff/mobile-refresh --single-branch https://github.com/WestonCombs/Driver-Activity-Tracker-AU.git au-dispatch-handoff
+```
+
+For an offline checkout, replace `<CURRENT_BUNDLE>` with the path to the bundle supplied with the latest handoff. Get the expected commit SHA from that same handoff notice. Check that the bundle lists that SHA for `refs/heads/handoff/mobile-refresh` before cloning. If the SHA differs, stop and obtain the current bundle.
+
+```sh
+git bundle list-heads "<CURRENT_BUNDLE>" refs/heads/handoff/mobile-refresh
+git clone --branch handoff/mobile-refresh "<CURRENT_BUNDLE>" au-dispatch-handoff
 cd au-dispatch-handoff
+git rev-parse HEAD
 git status --short --branch
 ```
+
+Confirm that `HEAD` matches the expected SHA and that the checkout is clean before continuing.
 
 ## Run locally
 
