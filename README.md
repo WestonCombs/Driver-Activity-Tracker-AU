@@ -26,3 +26,13 @@ Run `node verification/backend/check-source.mjs` to check the backend fixture in
 - Production readiness still requires independent release review and verified recovery. Physical devices, other browser engines, live authorization, the hosted gateway and closed-app delivery remain outside this handoff's test evidence.
 
 Use synthetic data and keep local configuration and credentials out of Git. See [PROVENANCE.md](PROVENANCE.md) for omissions and publication blockers.
+
+## Checkout compatibility
+
+The backend checker compares SQL and gateway copies with LF-normalized line endings. It tolerates LF, CRLF and mixtures across inputs, while detecting changes to the migration bytes and extracted helper bodies. Run its regression suite with `node --test verification/backend/check-source.test.mjs`. The prior bundle's checker passed in an LF checkout and failed on the extracted Supervisor helper in a default Windows CRLF checkout.
+
+On fresh Windows Git clones, the checker passed with both default CRLF and explicit LF checkout settings. Each clone passed 18 Node tests covering five source checker regressions and 13 notification checks. The source checks do not execute SQL.
+
+## Optional Auth email integration
+
+The hosted Auth email adapter is omitted. The app can run against synthetic sign-in fixtures. The bundle does not provide the custom mail delivery and quota integration for hosted Auth flows such as account confirmation and password recovery. To evaluate those flows later, configure an isolated Auth project with synthetic addresses and a mail catcher. If a custom adapter is needed, verify its webhook authentication, quota enforcement, replay behavior and log redaction before enabling delivery. Keep provider credentials, account identifiers and production configuration outside the handoff.
