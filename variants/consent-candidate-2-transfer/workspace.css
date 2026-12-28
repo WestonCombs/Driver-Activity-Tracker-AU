@@ -1,0 +1,235 @@
+/* Workspace surfaces and spacing */
+.dispatch-app, .dispatch-demo {
+  --page-gap: clamp(12px, 2vw, 24px);
+  --panel-padding: clamp(14px, 2.4vw, 24px);
+  --panel-radius: 16px;
+  --control-size: 44px;
+  --panel-shadow: 0 1px 2px rgb(21 19 33 / 7%), 0 8px 28px rgb(21 19 33 / 6%);
+}
+
+.dispatch-app {
+  --surface-radius: var(--panel-radius);
+  --surface-shadow: var(--panel-shadow);
+  line-height: 1.45;
+}
+.dispatch-app > main { padding-inline: var(--page-gap); }
+.dispatch-app > main > header {
+  padding: 10px var(--panel-padding);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow);
+}
+.dispatch-app > main:has(> .access-card:not([hidden])) > header { border-radius: var(--panel-radius); }
+.dispatch-app .brand h1 { font-size: clamp(1.05rem, 2.3vw, 1.45rem); }
+.dispatch-app .brand h1 a { color: var(--ink); }
+.dispatch-app #screen {
+  margin: 0;
+  color: var(--muted);
+  font-size: .9rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.dispatch-app #profiles > summary {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: transparent;
+  min-height: var(--control-size);
+  padding-inline: 6px;
+}
+.dispatch-app #profiles > summary img { width: clamp(32px, 5vw, 44px); height: auto; }
+.dispatch-app #profiles > summary:focus-visible { outline-color: var(--accent-ink); }
+.dispatch-app #home,
+.dispatch-app #accountMenu > summary,
+.dispatch-app #patrolBuildingLink {
+  color: var(--accent-ink);
+  background: var(--surface-soft);
+  border-color: var(--line);
+}
+.dispatch-app #accountMenu[open] > summary,
+.dispatch-app #patrolBuildingLink[aria-expanded="true"] { background: var(--accent-tint); }
+.dispatch-app #patrolBuildingLink { border-radius: 8px; }
+.dispatch-app :is(.menu-panel, #profiles div, #patrolProfilePicker) {
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--overlay-shadow);
+}
+.dispatch-app :is(.access-card, .sheet, .option-panel) { padding: var(--panel-padding); }
+.dispatch-app .access-card { margin-block-start: var(--page-gap); border-radius: var(--panel-radius); }
+.dispatch-app .access-actions { padding-top: 12px; border-top: 1px solid var(--line); }
+.dispatch-app .access-actions > * { flex: 1 1 120px; }
+.dispatch-app :is(.access-card, #entry, #profileSettings, #optionEditor, #blockEditor) textarea { resize: vertical; }
+.dispatch-app :is(.sheet, .option-panel, .roster-group, .item) { min-width: 0; }
+.dispatch-app form :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="file"]) {
+  max-width: 100%;
+  background-color: var(--surface-soft);
+}
+.dispatch-app form :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+
+#operationsNavigation {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 6px;
+  margin-block: var(--page-gap);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  background: var(--surface);
+  box-shadow: var(--panel-shadow);
+}
+#operationsNavigation button {
+  min-width: 0;
+  min-height: var(--control-size);
+  padding-inline: 8px;
+  background: var(--surface-soft);
+  border-color: transparent;
+  font-size: .875rem;
+  overflow-wrap: normal;
+  text-wrap: balance;
+}
+#operationsNavigation button:hover { background: var(--accent-tint-hover); }
+#operationsNavigation [aria-current="page"] {
+  color: var(--accent-ink);
+  background: var(--accent-tint);
+  border-color: var(--accent-line);
+  box-shadow: inset 0 -2px 0 var(--accent-line);
+}
+
+.dispatch-app #activityFilters {
+  gap: 12px;
+  padding: var(--panel-padding);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow);
+}
+.dispatch-app .activity-filter { min-width: 0; }
+.dispatch-app .activity-totals { gap: 8px; margin-block: 12px var(--page-gap); }
+.dispatch-app .activity-total {
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.dispatch-app .activity-total strong { display: block; font-size: 1.35rem; }
+.dispatch-app :is(.activity-scroll, .detailed-activity-scroll) { border-radius: 12px; background: var(--surface); }
+.dispatch-app :is(.activity-table, .permissions-table, .accounts-table, .audit-table) th {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+.dispatch-app :is(.activity-table, .permissions-table, .accounts-table, .audit-table) :is(th, td) { line-height: 1.4; }
+.dispatch-app .activity-record-summary { background: var(--surface); }
+.dispatch-app .activity-record[open] > .activity-record-summary { border-bottom: 1px solid var(--line); }
+.dispatch-app :is(.recent-weeks, .roster-overview, #supervisorRequests) {
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  padding: var(--panel-padding);
+  background: var(--surface);
+  box-shadow: var(--panel-shadow);
+}
+.dispatch-app #activeBlocks { margin-block-start: var(--page-gap); }
+.dispatch-app #auditPanel .sheet { margin-block-end: 0; }
+.dispatch-app .roster-overview { margin-bottom: var(--page-gap); }
+.dispatch-app .roster-group h2 { color: var(--accent-ink); }
+.dispatch-app :is(.role-review, #optionList, .recent-weeks) button { min-height: var(--control-size); }
+.dispatch-app .role-review { max-width: none; }
+.dispatch-app .role-review-row { background: var(--surface-soft); border-radius: 12px; }
+.dispatch-app #optionManager { padding: 0; }
+.dispatch-app #optionTabs { gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; }
+.dispatch-app #optionTabs button { flex: 1 1 auto; border: 1px solid transparent; border-radius: 8px; }
+.dispatch-app #optionTabs button[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-tint); }
+.dispatch-app #optionTabs button:last-child { margin-left: 0; }
+.dispatch-app :is(#directory, #auditPanel, #optionManager, #activityFilters, #shiftRoster) { min-width: 0; }
+
+.dispatch-app dialog {
+  color: var(--ink);
+  background: var(--surface);
+  border-radius: var(--panel-radius);
+  border-block-start: 4px solid var(--accent);
+}
+.dispatch-app dialog h2 { margin-bottom: 8px; font-size: clamp(1.1rem, 2vw, 1.3rem); overflow-wrap: anywhere; }
+.dispatch-app dialog p { overflow-wrap: anywhere; }
+.dispatch-app dialog textarea { min-height: 72px; }
+.dispatch-app dialog :is(.job-dialog-actions, .access-actions, .editor-buttons) { gap: 8px; }
+.dispatch-app dialog :is(.job-dialog-actions, .access-actions) > button { flex: 1 1 120px; }
+.dispatch-app .communication-header { padding: 4px 0 12px; border-bottom: 1px solid var(--line); }
+.dispatch-app .communication-header h2 { margin: 0; }
+.dispatch-app #communicationHistory { background: var(--surface-soft); border-radius: 12px; }
+.dispatch-app #messageForm .editor-buttons { align-items: end; }
+.dispatch-app #messageForm .editor-buttons label { min-width: 0; flex: 1 1 172px; }
+.dispatch-app #messenger { border-radius: var(--panel-radius); }
+.dispatch-app #messengerBar { padding: 6px 10px; gap: 4px; }
+.dispatch-app #messengerContent { background: var(--surface-soft); }
+.dispatch-app #messenger :is(.messenger-row, .messenger-bubble) { border-radius: 12px; }
+.dispatch-app #messenger .messenger-row { background: var(--surface); border: 1px solid var(--line); }
+.dispatch-app #messenger .messenger-row:hover { background: var(--accent-tint); }
+.dispatch-app #messengerCompose { border-top: 1px solid var(--line); }
+
+@media (min-width: 1000px) {
+  .dispatch-app #operationsNavigation button { font-size: .9375rem; }
+}
+@media (max-width: 600px) {
+  .dispatch-app #screen { font-size: .8125rem; }
+  .dispatch-app :is(input, select, textarea):not([type="checkbox"], [type="radio"]) { font-size: 1rem; }
+  .dispatch-app .brand { min-width: 0; }
+  .dispatch-app :is(.activity-scroll, .detailed-activity-scroll) { max-width: 100%; }
+  .dispatch-app #optionManager .option-grid { gap: 12px; }
+  .dispatch-app #supervisorRequests .supervisor-request-cards { margin-block-start: 10px; }
+  .dispatch-app dialog:not(#communicationDialog) { padding: 16px; }
+  .dispatch-app #messageForm #sendJobMessage { flex: 1 1 76px; }
+}
+@media (forced-colors: active) {
+  #operationsNavigation [aria-current="page"] { border: 2px solid Highlight; }
+}
+
+.dispatch-demo {
+  --demo-surface: #252134;
+  --demo-secondary: #1b1826;
+  --demo-line: #685d7b;
+  --demo-accent: #d1b9fd;
+  --demo-text: #faf7ff;
+  color: var(--demo-text);
+}
+:root:has(.dispatch-demo) { background: #181622; }
+.dispatch-demo :is(header, section, dialog) {
+  background: var(--demo-surface);
+  border: 1px solid var(--demo-line);
+  border-radius: var(--panel-radius);
+  padding: var(--panel-padding);
+}
+.dispatch-demo header { border-block-start: 4px solid var(--demo-accent); box-shadow: var(--panel-shadow); }
+.dispatch-demo h3 { font: 700 1.15rem/1.3 system-ui, sans-serif; }
+.dispatch-demo :is(button, input, select, textarea) {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: var(--control-size);
+  background: var(--demo-secondary);
+  border-color: var(--demo-line);
+  border-radius: 8px;
+}
+.dispatch-demo button.primary { background: var(--demo-accent); color: #241834; }
+.dispatch-demo :focus-visible { outline: 2px solid var(--demo-accent); outline-offset: 2px; }
+.dispatch-demo :is(section, main) { min-width: 0; }
+.dispatch-demo .actions { flex-wrap: wrap; }
+
+@media (min-width: 900px) {
+  #workspace[data-screen="glance"]:has(#supervisorRequests:not([hidden])) {
+    display: grid;
+    align-items: start;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    column-gap: var(--page-gap);
+  }
+  #workspace[data-screen="glance"]:has(#supervisorRequests:not([hidden]))
+    > :is(#operationsNavigation, #activityFilters, #records, #moreDetails) { grid-column: 1 / -1; }
+  #workspace[data-screen="glance"]:has(#supervisorRequests:not([hidden])) > #supervisorRequests {
+    grid-column: 1;
+    grid-row: 2;
+    margin-top: 0;
+  }
+  #workspace[data-screen="glance"]:has(#supervisorRequests:not([hidden])) > :is(#active:not(:empty), #entry) {
+    grid-column: 2;
+    grid-row: 2;
+    margin-top: 0;
+  }
+  #workspace[data-screen="glance"]:has(#supervisorRequests:not([hidden])) > #moreDetails { justify-self: start; }
+}

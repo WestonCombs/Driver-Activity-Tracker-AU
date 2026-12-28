@@ -1,0 +1,9 @@
+/config.js
+.env
+.env.*
+node_modules/
+*.log
+*.dump
+*.sqlite*
+*.bak
+.wrangler/

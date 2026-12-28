@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Officer shift demo</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.45 system-ui, sans-serif; background: #16141c; color: #fcf8ff; }
+  body { max-width: 880px; margin: 24px auto; padding: 0 16px; }
+  header, section, dialog { border-radius: 12px; padding: 20px; }
+  header { background: #105139; margin-bottom: 16px; }
+  h1, h2, p { margin: 0; }
+  h2 { font-size: 1.15rem; }
+  main { display: grid; grid-template-columns: 1fr minmax(260px, .75fr); gap: 16px; align-items: start; }
+  section, dialog { background: #211d2a; border: 1px solid #594e65; }
+  form, .clock { display: grid; gap: 12px; margin-top: 12px; }
+  label { display: grid; gap: 4px; }
+  input, select, textarea, button { font: inherit; border: 1px solid #8b7d97; border-radius: 6px; color: inherit; padding: 9px; background: #191622; }
+  button { cursor: pointer; width: fit-content; }
+  button.primary { background: #105139; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #9ce5c5; outline-offset: 2px; }
+  button:disabled { opacity: .6; cursor: default; }
+  small, .muted { color: #d7cce0; }
+  #result { margin-top: 12px; }
+  dialog { max-width: min(390px, calc(100% - 64px)); color: inherit; }
+  dialog::backdrop { background: #000a; }
+  .actions { display: flex; gap: 8px; margin-top: 16px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 650px) { main { grid-template-columns: 1fr; } }
+</style>
+<header>
+  <h1>Officer shift demo</h1>
+  <p>Practice service requests with sample locations.</p>
+</header>
+<main>
+  <section aria-labelledby="request-title">
+    <h2 id="request-title">New service request</h2>
+    <form id="request" autocomplete="off">
+      <label>Service needed
+        <select name="service" required>
+          <option value="">Choose…</option>
+          <option>Driver assistance</option>
+          <option>Relief officer</option>
+        </select>
+      </label>
+      <label>Work location
+        <select name="location" required>
+          <option value="">Choose…</option>
+          <option>Paulding South 1</option>
+          <option>Paulding North</option>
+          <option>Tillman Hall</option>
+        </select>
+      </label>
+      <label id="building-field" hidden>Building location
+        <select name="building" disabled>
+          <option value="">Choose…</option>
+          <option>Main Lobby</option>
+          <option>East Entrance</option>
+        </select>
+      </label>
+      <label>Details / Notes (optional)<textarea name="notes" rows="2" maxlength="500"></textarea></label>
+      <button class="primary" id="send">Send request</button>
+    </form>
+    <p id="result" role="status"></p>
+  </section>
+  <section aria-labelledby="clock-title">
+    <h2 id="clock-title">Demo clock</h2>
+    <div class="clock">
+      <label>Simulated local date and time<input id="time" type="datetime-local" required></label>
+      <small>The clock stays at the time you enter. Reset the demo before replaying an earlier shift.</small>
+      <p id="shift" class="muted"></p>
+      <button id="reset" type="button">Reset demo</button>
+    </div>
+  </section>
+</main>
+<dialog id="confirm" aria-labelledby="question">
+  <p id="question"></p>
+  <div class="actions">
+    <button id="yes" class="primary" type="button">Yes, send request</button>
+    <button id="no" type="button" autofocus>No, change location</button>
+  </div>
+</dialog>
+<script type="module">
+  const byId = id => document.getElementById(id);
+  const request = byId('request');
+  const { service, location, building, notes } = request.elements;
+  const clock = byId('time');
+  const shift = byId('shift');
+  const result = byId('result');
+  const confirm = byId('confirm');
+  const storageKey = 'officer-shift-demo-v1';
+  const initialTime = '2026-12-18T05:55';
+  let saved = { time: initialTime, post: null };
+
+  try {
+    const previous = JSON.parse(localStorage.getItem(storageKey));
+    if (previous) saved = previous;
+  } catch {
+    // The demo also works when browser storage is unavailable.
+  }
+
+  function persist() {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(saved));
+    } catch {
+      // Keep the current session usable without browser storage.
+    }
+  }
+
+  function shiftStart(time) {
+    const [date, hours] = time.split('T');
+    const hour = Number(hours.slice(0, 2));
+    if (hour >= 22) return date + 'T22:00';
+    if (hour >= 14) return date + 'T14:00';
+    if (hour >= 6) return date + 'T06:00';
+    const previousDay = new Date(date + 'T00:00Z');
+    previousDay.setUTCDate(previousDay.getUTCDate() - 1);
+    return previousDay.toISOString().slice(0, 10) + 'T22:00';
+  }
+
+  function updateClock() {
+    byId('send').disabled = !clock.validity.valid;
+    if (!clock.validity.valid) {
+      shift.textContent = 'Enter a date and time to send a demo request.';
+      return;
+    }
+    saved.time = clock.value;
+    const start = shiftStart(clock.value);
+    const label = { '06:00': '6 AM–2 PM', '14:00': '2 PM–10 PM', '22:00': '10 PM–6 AM' };
+    shift.textContent = 'Current shift · ' + label[start.slice(-5)];
+    persist();
+  }
+
+  function syncBuilding() {
+    const hasBuildingPosts = location.value === 'Tillman Hall';
+    byId('building-field').hidden = !hasBuildingPosts;
+    building.required = hasBuildingPosts;
+    building.disabled = !hasBuildingPosts;
+    if (!hasBuildingPosts) building.value = '';
+  }
+
+  function rememberPostIfChanged() {
+    if (!clock.validity.valid || !location.value || (building.required && !building.value)) return;
+    if (saved.post?.location === location.value && saved.post.building === building.value) return;
+    saved.post = { location: location.value, building: building.value, time: clock.value };
+    persist();
+  }
+
+  function restore() {
+    clock.value = saved.time;
+    location.value = saved.post?.location ?? '';
+    syncBuilding();
+    building.value = saved.post?.building ?? '';
+    updateClock();
+  }
+
+  function sendDemoRequest() {
+    const destination = building.value ? location.value + ' · ' + building.value : location.value;
+    result.textContent = 'Demo request sent · ' + service.value + ' · ' + destination;
+    service.value = '';
+    notes.value = '';
+  }
+
+  clock.addEventListener('input', updateClock);
+  location.addEventListener('change', () => {
+    building.value = '';
+    syncBuilding();
+    rememberPostIfChanged();
+  });
+  building.addEventListener('change', rememberPostIfChanged);
+  request.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!clock.reportValidity()) return;
+    rememberPostIfChanged();
+    if (saved.post.time < shiftStart(clock.value)) {
+      byId('question').textContent = building.value
+        ? 'Are you still working in ' + location.value + ' at ' + building.value + '?'
+        : 'Are you still working at ' + location.value + '?';
+      confirm.showModal();
+      return;
+    }
+    sendDemoRequest();
+  });
+  byId('yes').addEventListener('click', () => {
+    saved.post.time = clock.value;
+    persist();
+    confirm.close();
+    sendDemoRequest();
+  });
+  byId('no').addEventListener('click', () => {
+    saved.post = null;
+    persist();
+    location.value = '';
+    syncBuilding();
+    confirm.close();
+    result.textContent = 'Choose your current work location before sending.';
+    location.focus();
+  });
+  byId('reset').addEventListener('click', () => {
+    saved = { time: initialTime, post: null };
+    request.reset();
+    result.textContent = '';
+    restore();
+  });
+  restore();
+</script>
+</html>
