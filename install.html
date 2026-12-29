@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Install AU Dispatch Hub</title>
+<meta name="robots" content="noindex">
+<script src="theme.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/hub-180.png">
+<link rel="icon" href="icons/hub-192.png">
+<meta name="apple-mobile-web-app-title" content="Dispatch Hub">
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/icons.css">
+<link rel="stylesheet" href="styles/install.css">
+<body>
+<main>
+  <section class="intro">
+    <p class="product">AU Dispatch Hub</p>
+    <h1 id="title" tabindex="-1">Add Dispatch Hub to your Home Screen</h1>
+    <p class="lead" id="lead">Open Dispatch Hub from its own icon, or keep using your browser.</p>
+    <div class="action" id="action" hidden>
+      <button type="button" id="install">Install Dispatch Hub</button>
+    </div>
+    <a class="continue" href="./?browser=1">Continue in browser</a>
+    <p id="status" role="status"></p>
+  </section>
+
+  <figure class="phone" aria-hidden="true">
+    <div class="screen">
+      <div class="clock"><span id="phoneTime"></span></div>
+      <div class="apps"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><span class="hub"><img src="icons/hub-192.png" alt=""><b>Dispatch Hub</b></span></div>
+      <div class="tray"><i></i><i></i><i></i><i></i></div>
+    </div>
+  </figure>
+
+  <section class="steps" aria-labelledby="stepsTitle">
+    <h2 id="stepsTitle"></h2>
+    <ol id="steps"></ol>
+  </section>
+
+  <section class="help" aria-label="Help">
+    <details>
+      <summary>It is already on my Home Screen</summary>
+      <p>Close this tab and open Dispatch Hub from its icon. A browser tab cannot open the installed app for you.</p>
+    </details>
+    <details data-platform="ios">
+      <summary>The icon opens this page again</summary>
+      <p>It was added as a bookmark. Remove the icon, add it again, and keep Open as Web App turned on.</p>
+    </details>
+    <details data-platform="ios">
+      <summary>Why am I asked to sign in again?</summary>
+      <p>iPhone and iPad keep the Home Screen app separate from the browser, so it cannot see a sign-in you made here.</p>
+    </details>
+    <details>
+      <summary>I need to reset my password first</summary>
+      <p><a href="index.html?page=forgot-password">Request a reset link</a>. Reset links open in the browser. Then sign in from your browser or Home Screen.</p>
+    </details>
+    <details>
+      <summary>This phone will not let me add it</summary>
+      <p>Choose Continue in browser above. You can sign in on this phone without installing the app.</p>
+    </details>
+  </section>
+</main>
+<script type="module" src="install.js"></script>
+</body>
+</html>

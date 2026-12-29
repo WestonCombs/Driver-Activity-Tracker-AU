@@ -152,11 +152,10 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
       user && (fallbackAccessDenied || Object.keys(types).some(type => fallbackRevocations.has(intentKey(user, type)) &&
         cachedFallback(user, type) === undefined)) ? 'Alert preferences could not be verified. Alerts are paused in this tab.' :
       !navigator.locks ? 'This browser does not support dispatch alerts.' :
-      shiftSince ? '' :
       !available ? 'In-app alerts are available. Browser alerts require a supported browser and a secure connection.' :
       Notification.permission === 'granted' ? 'Browser permission granted. Choose which alerts to receive.' :
       Notification.permission === 'denied' ? 'Browser alerts are blocked. You can change permission in browser settings. In-app alerts are available.' :
-      'Choose your in-app alerts, and allow browser alerts if you want system notifications.';
+      'Browser permission alone does not enable shift alerts.';
   }
 
   function sync() {

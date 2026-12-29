@@ -2,21 +2,16 @@
   "id": "./",
   "name": "AU Dispatch Hub",
   "short_name": "Dispatch Hub",
+  "description": "Shift dispatch for officers, drivers, patrol and supervisors",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f6f6f7",
+  "theme_color": "#ffffff",
   "icons": [
-    {
-      "src": "icons/hub-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "icons/hub-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    }
+    {"src": "icons/hub-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icons/hub-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icons/hub-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
   ]
 }

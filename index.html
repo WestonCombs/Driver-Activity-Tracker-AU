@@ -1,75 +1,48 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-boot>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AU Dispatch Hub</title>
+<script src="theme.js"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/hub-180.png">
-<script src="theme.js"></script>
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="workspace.css">
-<body class="dispatch-app">
-<dialog id="shiftDialog" class="notification-dialog" aria-labelledby="shiftHeading" aria-describedby="shiftQuestion shiftExpiry">
-  <div class="notify-dialog-symbol"><span class="notify-bell" aria-hidden="true"></span></div>
-  <h2 id="shiftHeading" tabindex="-1" autofocus></h2>
-  <p id="shiftQuestion"></p>
-  <div class="shiftCard"><div class="shiftPicker">
-    <button id="shiftBack" type="button" aria-label="Previous shift"><span aria-hidden="true">‹</span></button>
-    <div aria-live="polite"><strong id="shiftName"></strong><div id="shiftTime"></div></div>
-    <button id="shiftNext" type="button" aria-label="Next shift"><span aria-hidden="true">›</span></button>
-  </div><p id="shiftExpiry"></p></div>
-  <button id="shiftYes" type="button">Yes, Enable Notifications</button>
-  <button id="shiftNo" type="button" class="secondary">Not Now</button>
-</dialog>
-<dialog id="setupHelp" class="notification-dialog" aria-labelledby="setupTitle">
-  <div class="guide-content">
-  <div class="guide-heading"><span id="setupDeviceIcon" class="notify-phone" aria-hidden="true"></span><h2 id="setupTitle" tabindex="-1" autofocus></h2></div>
-  <div id="iosGuide" class="notification-guide" hidden>
-  <p class="guide-lead">To receive notifications when Dispatch Hub is closed, install it on your Home Screen.</p>
-  <div class="guide-illustration safari" aria-hidden="true">
-    <div><header>🔒 Dispatch Hub</header><section><img src="icons/hub-180.png" alt="">Dispatch Hub</section><footer>‹　 ›　 <b><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 15V2m-5 5 5-5 5 5M7 10H4v12h16V10h-3"/></svg></b>　 ▤　 ❐</footer></div>
-    <div><header>Share　　×</header><section>AirDrop　 Messages　 Mail</section><article>Copy<span>Add to Reading List</span><span>Add Bookmark</span><span>Add to Favorites</span><b>Add to Home Screen　⊞</b><span>Markup</span><span>Print</span></article></div>
-    <div><header>Cancel　 Add to Home Screen　<b>Add</b></header><article><img src="icons/hub-180.png" alt=""> Dispatch Hub</article><article>Open as Web App　 🟢</article></div>
-  </div>
-  <h3 class="guide-section-heading">How to install</h3>
-  <ol class="guide-steps">
-    <li>Open Dispatch Hub in <strong>Safari</strong>.</li>
-    <li>Tap the <strong>Share button</strong>.</li>
-    <li>Select <strong>Add to Home Screen</strong>.</li>
-    <li>Enable <strong>Open as Web App</strong>, if displayed, and tap <strong>Add</strong>.</li>
-    <li>Open Dispatch Hub using its new Home Screen icon.</li>
-    <li>Enable Device Notifications and allow notifications when prompted.</li>
-  </ol>
-  <aside class="guide-callout"><span class="guide-info" aria-hidden="true">i</span><div><strong>Why install the app?</strong>
-    <p>You can use Dispatch Hub normally in Safari, but installing it allows you to receive notifications when the app is closed.</p>
-  </div></aside>
-  <p class="guide-note">Requires iOS 16.4 or newer for push notifications.</p>
+<link rel="icon" href="icons/hub-192.png">
+<meta name="apple-mobile-web-app-title" content="Dispatch Hub">
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/icons.css">
+<link rel="stylesheet" href="styles/dispatch.css">
+<body class="dispatch-app" data-view="signin">
+<a class="skip-link" href="#screen">Skip to page</a>
+<div id="quickActions" class="dock">
+  <nav id="operationsNavigation" aria-label="Operations pages" hidden>
+    <button type="button" data-page="glance">At a Glance</button>
+    <button type="button" data-page="details">Activity details</button>
+    <button type="button" data-page="roster">Shift roster</button>
+    <button type="button" data-page="accounts" data-admin>Accounts</button>
+    <button type="button" data-page="roles">Permissions</button>
+    <button type="button" data-page="options">Configuration</button>
+    <button type="button" data-page="audit" data-admin>Audit log</button>
+  </nav>
+  <nav id="dispatchNavigation" aria-label="Dispatch dashboard" hidden>
+    <button type="button" data-target="active" hidden>My jobs</button>
+    <button type="button" data-target="records">Request queue</button>
+    <button type="button" data-target="entry">Start activity</button>
+    <button type="button" id="dispatchDuty" data-target="duty">Report for duty</button>
+  </nav>
+  <aside id="drawer" hidden>
+    <button id="toggleTools" aria-label="More manager tools" aria-controls="managerNavigation" aria-expanded="false">More</button>
+    <nav id="managerNavigation" aria-label="Manager tools" inert>
+      <strong>Manager tools</strong>
+      <button id="accountsMenu">Accounts</button>
+      <button id="rolesMenu">Permissions</button>
+      <button id="manageOptions">Configuration</button>
+      <button id="auditMenu">Audit log</button>
+    </nav>
+  </aside>
+  <button id="messengerLaunch" type="button" aria-label="Open messages" aria-controls="messenger" hidden>
+    <span id="messengerUnreadBadge" hidden></span><span class="messenger-launch-label" aria-hidden="true">Messages</span>
+  </button>
 </div>
-  <div id="androidGuide" class="notification-guide" hidden>
-  <p class="guide-lead">Install Dispatch Hub for easier access and a dedicated app experience.</p>
-  <div class="guide-illustration chrome" aria-hidden="true">
-    <div><header>⌂　 Dispatch Hub　　　　 ⋮</header><section>Dispatch Hub<span>Request queue</span><span>Job Requests</span><span>Communicate</span></section><article>New tab<span>New window</span><span>History</span><span>Downloads</span><span>Bookmarks</span><span>Recent tabs</span><span>Share…</span><span>Find in page</span><span>Translate…</span><b>Add to Home Screen</b><span>Desktop site</span><span>Settings</span></article></div>
-    <div><header>⌂　 Dispatch Hub　　　　 ⋮</header><section>Dispatch Hub<span>Request queue</span><span>Job Requests</span><span>Communicate</span></section><article>Add to Home Screen<b><img src="icons/hub-180.png" alt=""> Install　　　　 ›</b><span>Create shortcut　　 ›</span></article></div>
-    <div><header>⌂　 Dispatch Hub　　　　 ⋮</header><section>Dispatch Hub<span>Request queue</span><span>Job Requests</span><span>Communicate</span></section><article>Install app<span><img src="icons/hub-180.png" alt=""> Dispatch Hub</span><footer>Cancel　　 <b>Install</b></footer></article></div>
-    <svg viewBox="0 0 630 440" fill="#f22"><path d="M194 348l45 32-9-18 16 26-30-8 17 2zM344 384l207-69-16-2 31-4-23 20 8-11z"/></svg>
-  </div>
-  <h3 class="guide-section-heading">How to install</h3>
-  <ol class="guide-steps">
-    <li>Open Dispatch Hub in <strong>Google Chrome</strong>.</li>
-    <li>Tap the <strong>three-dot menu</strong>.</li>
-    <li>Select <strong>Install App</strong> or <strong>Add to Home Screen</strong>.</li>
-    <li>Confirm the installation.</li>
-    <li>Open Dispatch Hub using the new app icon.</li>
-    <li>Enable Device Notifications and allow notifications when prompted.</li>
-  </ol>
-  <aside class="guide-callout"><span class="guide-info" aria-hidden="true">i</span><div><strong>Why install the app?</strong>
-    <p>Android supports notifications through compatible browsers, but installing Dispatch Hub gives you a dedicated app icon and removes the browser address bar.</p>
-  </div></aside>
-
-</div>
-  </div>
-  <form method="dialog" class="guide-footer"><button>Done</button></form>
-</dialog>
 <main>
   <header>
     <div class="profile-heading">
@@ -87,9 +60,7 @@
             <img src="icons/patrol.png" alt="">
             <div><strong>Choose a patrol building</strong><p>Foot Patrol / Firewatch</p></div>
           </div>
-          <button type="button" id="closePatrolProfilePicker" aria-label="Close building picker">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7"/></svg>
-          </button>
+          <button type="button" id="closePatrolProfilePicker" aria-label="Close building picker"></button>
         </div>
         <label id="patrolBuildingSearchLabel" hidden>Search buildings
           <input type="search" id="patrolBuildingSearch" placeholder="Building name or number">
@@ -100,13 +71,10 @@
       </section>
     </div>
     <div class="header-controls">
-    <button type="button" id="home" aria-label="Home" title="Home" hidden>
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <path d="M12 2.5 1.5 11H4v10h6v-6h4v6h6V11h2.5L12 2.5Z"/>
-      </svg>
-    </button>
+    <div id="shiftRule" class="shift-rule"></div>
+    <button type="button" id="home" aria-label="Home" title="Home" hidden></button>
     <details id="accountMenu" name="header-menu" hidden>
-      <summary aria-label="Account menu"><span class="account-menu-icon" aria-hidden="true"></span></summary>
+      <summary aria-label="Account menu"></summary>
       <div class="menu-panel">
         <div class="account-menu-group">
           <button type="button" id="recentMenu" hidden>Recent requests</button>
@@ -284,32 +252,24 @@
     </div>
     <section class="sheet" id="profileNotifications" aria-labelledby="notificationHeading">
       <h2 id="notificationHeading">Notifications</h2>
-      <div class="shiftCard notification-shift-status" id="shiftStatusCard" data-active="false">
-        <div class="shift-status-overview">
-          <span class="shift-status-symbol"><span class="notify-bell" aria-hidden="true"></span></span>
-          <div aria-live="polite"><strong id="shiftStatus">Notifications inactive</strong>
-            <p id="shiftStatusDetail">Enable notifications for each shift. They stop at the end of your shift.</p>
-          </div>
+      <div class="shift-consent-card" id="shiftStatusCard" data-active="false">
+        <div>
+          <strong id="shiftStatus" tabindex="-1">Shift alerts are off</strong>
+          <p class="muted" id="shiftStatusDetail">You are asked each shift, after you claim or send a request</p>
         </div>
-        <button id="shiftAction" type="button" class="secondary" hidden>Turn Off Notifications</button>
+        <button type="button" class="secondary" id="shiftAction" hidden>Turn off</button>
       </div>
-      <fieldset id="notificationControls"><legend>Notify me about</legend>
-        <label class="notification-setting-row"><span>Job Requests</span><input type="checkbox" role="switch" value="requests"><span class="notify-switch-track" aria-hidden="true"></span></label>
-        <label class="notification-setting-row"><span>Communicate Messages</span><input type="checkbox" role="switch" value="messages"><span class="notify-switch-track" aria-hidden="true"></span></label>
+      <p class="muted">Alerts are off by default. Your choices apply to this account in this browser while Dispatch Hub is open.</p>
+      <fieldset id="notificationControls">
+        <legend>Alert types</legend>
+        <label><input type="checkbox" value="requests" aria-labelledby="requestAlertLabel" aria-describedby="requestAlertHelp"><span><strong id="requestAlertLabel">Job requests</strong><small id="requestAlertHelp">For eligible Driver, Patrol and Supervisor queues.</small></span></label>
+        <label><input type="checkbox" value="messages" aria-labelledby="messageAlertLabel" aria-describedby="messageAlertHelp"><span><strong id="messageAlertLabel">Job conversations</strong><small id="messageAlertHelp">When someone sends a message on a job you requested or are assigned to.</small></span></label>
       </fieldset>
-      <fieldset class="notification-delivery"><legend>Notification preferences</legend>
-        <label class="notification-setting-row"><span>Notification Sound</span><input type="checkbox" role="switch" id="notificationSound"><span class="notify-switch-track" aria-hidden="true"></span></label>
-        <label class="notification-setting-row"><span>Device Notifications</span><input type="checkbox" role="switch" id="deviceAlerts" aria-describedby="deviceStatus"><span class="notify-switch-track" aria-hidden="true"></span></label>
-      </fieldset>
-      <p id="notificationStatus" class="notification-feedback" role="status"></p>
-      <p id="deviceStatus" class="notification-feedback" role="status"></p>
-      <h3 class="notification-setup-heading">Notification Setup</h3>
-      <div class="notification-setup-options">
-        <button type="button" class="secondary notification-setup-button" id="iphoneHelp"><span class="notify-phone" aria-hidden="true"></span><span>iPhone Setup</span><span aria-hidden="true" class="notify-chevron">›</span></button>
-        <button type="button" class="secondary notification-setup-button" id="androidHelp"><span class="notify-phone notify-android" aria-hidden="true"></span><span>Android Setup</span><span aria-hidden="true" class="notify-chevron">›</span></button>
-      </div>
-      <p class="notification-save-note">Preferences automatically save when changed.</p>
-      <div hidden><button id="notificationPermission"></button></div>
+      <p id="notificationStatus" class="muted" role="status"></p>
+      <button type="button" id="notificationPermission" class="secondary">Allow browser alerts</button>
+      <label><input type="checkbox" id="notificationSound"> Play a sound for alerts</label>
+      <label><input type="checkbox" id="deviceAlerts"> Saved background alert preference</label>
+      <p class="muted" id="deviceStatus" role="status"></p>
     </section>
     <div id="profileSignIn">
       <section class="sheet" aria-labelledby="profilePasswordHeading">
@@ -364,19 +324,6 @@
   </section>
 
   <section id="workspace" aria-labelledby="screen" hidden>
-    <nav id="operationsNavigation" aria-label="Operations pages" hidden>
-      <button type="button" class="secondary" data-page="details">Activity details</button>
-      <button type="button" class="secondary" data-page="roster">Shift roster</button>
-      <button type="button" class="secondary" data-page="accounts" data-admin>Accounts</button>
-      <button type="button" class="secondary" data-page="roles">Permissions</button>
-      <button type="button" class="secondary" data-page="options">Configuration</button>
-      <button type="button" class="secondary" data-page="audit" data-admin>Audit log</button>
-    </nav>
-    <nav id="dispatchNavigation" aria-label="Dispatch dashboard" hidden>
-      <button type="button" class="secondary" data-target="active" hidden>My jobs</button>
-      <button type="button" class="secondary" data-target="records">Request queue</button>
-      <button type="button" class="secondary" data-target="entry">Start activity</button>
-    </nav>
     <p id="previewStatus" class="muted" hidden>Preview only. Job controls are disabled.</p>
     <section id="directory" class="sheet" hidden></section>
     <section id="optionManager" aria-labelledby="screen" hidden>
@@ -409,7 +356,7 @@
           <div id="optionList"></div>
         </section>
         <form id="optionEditor" class="option-panel">
-          <button type="button" id="backToOptions" class="secondary">← Back to options</button>
+          <button type="button" id="backToOptions" class="secondary">Back to options</button>
           <h3 id="optionEditorTitle" tabindex="-1"></h3>
           <p id="optionDestination" class="muted"></p>
           <div class="option-name-row">
@@ -517,6 +464,7 @@
     </div>
     <button type="button" id="exportExcel" class="secondary" hidden>Export to Excel</button>
     <div id="records"></div>
+    <button type="button" id="moreDetails" hidden>View activity details</button>
     <section id="shiftRoster" hidden aria-label="Current shift staff">
       <div class="roster-overview">
         <h2 id="rosterShiftName"></h2>
@@ -542,29 +490,14 @@
     <section id="otherJobs" hidden></section>
   </section>
 </main>
-<div id="quickActions" role="group" aria-label="Quick actions">
-  <button id="messengerLaunch" type="button" aria-label="Open messages" aria-controls="messenger" hidden>
-    <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
-      <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z M7 9h10M7 13h7"/>
-    </svg>
-    <span class="messenger-launch-label" aria-hidden="true">Messages</span>
-    <span id="messengerUnreadBadge" class="messenger-unread-badge" aria-hidden="true" hidden></span>
-  </button>
-</div>
 <section id="messenger" aria-labelledby="messengerHeading" hidden>
   <h2 id="messengerHeading" class="messenger-visually-hidden">Messages</h2>
   <div id="messengerBar">
-    <button id="messengerBack" type="button" aria-label="Back to messages">
-      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
-    </button>
+    <button id="messengerBack" type="button" aria-label="Back to messages"></button>
     <strong id="messengerTitle">Messages</strong>
     <button id="messengerJobLink" type="button" hidden></button>
-    <button id="messengerNew" type="button" aria-label="New direct message">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H4v16h16v-8M9 15l1-4L19 2l3 3-9 9Z"/></svg>
-    </button>
-    <button id="messengerMinimize" type="button" aria-label="Close messages">
-      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-    </button>
+    <button id="messengerNew" type="button" aria-label="New direct message"></button>
+    <button id="messengerMinimize" type="button" aria-label="Close messages"></button>
   </div>
   <div id="messengerFilters"><label><input id="messengerJobs" type="checkbox" checked> Include job conversations</label></div>
   <p id="messengerParticipants" hidden></p>
@@ -578,6 +511,31 @@
     <button id="messengerSend" type="submit" aria-label="Send message"></button>
   </form>
 </section>
+<dialog id="shiftOptOut" class="access-dialog" aria-labelledby="offTitle">
+  <h2 id="offTitle">Turn off alerts for this shift?</h2>
+  <p id="shiftOptOutTime"></p>
+  <form method="dialog" class="job-dialog-actions">
+    <button autofocus class="secondary">Keep alerts</button>
+    <button type="button" id="shiftOptOutConfirm">Turn off</button>
+  </form>
+</dialog>
+<dialog id="shiftDialog" class="access-dialog" aria-labelledby="shiftHeading" aria-describedby="shiftQuestion shiftExpiry">
+  <h2 id="shiftHeading" tabindex="-1" autofocus></h2>
+  <p id="shiftQuestion"></p>
+  <div class="shift-consent-pick">
+    <button type="button" class="secondary icon-only" id="shiftBack" aria-label="Previous shift"></button>
+    <div aria-live="polite">
+      <strong id="shiftName"></strong>
+      <span id="shiftTime"></span>
+    </div>
+    <button type="button" class="secondary icon-only" id="shiftNext" aria-label="Next shift"></button>
+  </div>
+  <p id="shiftExpiry" class="muted"></p>
+  <div class="job-dialog-actions">
+    <button type="button" id="shiftYes">Turn on alerts</button>
+    <button type="button" id="shiftNo" class="secondary">Not now</button>
+  </div>
+</dialog>
 <dialog id="reportDutyDialog" class="access-dialog" aria-labelledby="reportDutyTitle" aria-describedby="reportDutyMessage">
   <h2 id="reportDutyTitle">Report for Duty</h2>
   <p id="reportDutyMessage"></p>
@@ -719,6 +677,6 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="app.js"></script>
+<script type="module" src="boot.js"></script>
 </body>
 </html>

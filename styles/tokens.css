@@ -1,0 +1,68 @@
+/* AU Dispatch Hub design tokens.
+   Surfaces are graphite so status and the person's chosen accent are the only colour on screen.
+   theme.js still owns --accent, --on-accent, data-dark and data-light-accent. */
+:root {
+  color-scheme: light;
+  --accent: #6038a4;
+  --on-accent: #fff;
+  --accent-ink: color-mix(in srgb, var(--accent) 78%, #171717);
+  --accent-tint: color-mix(in srgb, var(--accent) 9%, var(--surface));
+
+  --page: #f6f6f7;
+  --surface: #ffffff;
+  --raised: #f1f1f3;
+  --pressed: #e7e7ea;
+  --ink: #171717;
+  --ink-2: #4a4a4f;
+  --ink-3: #66666c;
+  --line: rgb(23 23 23 / 10%);
+  --line-strong: rgb(23 23 23 / 46%);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 5%);
+  --shadow-2: 0 12px 32px rgb(0 0 0 / 14%);
+  --scrim: rgb(20 20 21 / 48%);
+
+  --pending: #9a5200;
+  --pending-tint: #fdf0dc;
+  --progress: #1f5fae;
+  --complete: #15703a;
+  --danger: #b4232c;
+
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234a4a4f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9.5 6 6 6-6'/%3E%3C/svg%3E");
+
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px; --s16: 64px;
+  --r-tag: 6px; --r-control: 10px; --r-card: 14px; --r-panel: 18px;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+
+  /* Road-sign lettering for headings and clocks. "AU Display" is a slot for an approved, self-hosted face. */
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sign: "AU Display", Bahnschrift, "DIN Alternate", "Roboto Condensed", var(--font-ui);
+
+  --header: 56px;
+  --dock: 64px;
+  --rail: 232px;
+  font: 400 16px/1.5 var(--font-ui);
+}
+:root[data-light-accent] { --accent-ink: color-mix(in srgb, var(--accent) 34%, #171717); }
+:root[data-dark] {
+  color-scheme: dark;
+  --accent-ink: color-mix(in srgb, var(--accent) 34%, #f2f2f4);
+  --accent-tint: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  --page: #141415;
+  --surface: #1b1b1d;
+  --raised: #262629;
+  --pressed: #303034;
+  --ink: #ededed;
+  --ink-2: #b4b4b9;
+  --ink-3: #96969d;
+  --line: rgb(237 237 237 / 10%);
+  --line-strong: rgb(237 237 237 / 42%);
+  --shadow-1: none;
+  --shadow-2: 0 16px 40px rgb(0 0 0 / 55%);
+  --scrim: rgb(0 0 0 / 62%);
+  --pending: #f0b35c;
+  --pending-tint: #3a2c17;
+  --progress: #82b4f0;
+  --complete: #5cc88f;
+  --danger: #f38a8d;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b4b4b9' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9.5 6 6 6-6'/%3E%3C/svg%3E");
+}

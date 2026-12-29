@@ -24,6 +24,6 @@ self.addEventListener('notificationclick', event => {
         (location.pathname === scope.pathname || location.pathname === index.pathname);
     });
     if (app) await app.focus();
-    else if (self.clients.openWindow) await self.clients.openWindow(index.href);
+    else if (self.clients.openWindow) await self.clients.openWindow(scope.href);
   })());
 });
