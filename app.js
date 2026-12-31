@@ -3903,7 +3903,8 @@ function renderProfiles() {
   else if (!['admin','supervisor'].includes(activeProfile)) activeProfile = profile.role;
   const admin = activeProfile === 'admin';
   get('drawer').hidden = get('tools').hidden = viewRole !== 'operations';
-  get('accountsMenu').hidden = get('auditMenu').hidden = !admin;
+  get('accountsMenu').hidden = viewRole !== 'operations';
+  get('auditMenu').hidden = !admin;
   picker.hidden = false;
   renderProfileChoices();
 }
@@ -4052,7 +4053,7 @@ function confirmDeletion(question, email) {
 }
 
 async function deleteAccount(person) {
-  if (busy || profile?.role !== 'admin' || screen !== 'accounts') return;
+  if (busy || !elevated() || screen !== 'accounts') return;
   const actor = profile;
   if (!await confirmDeletion('Are you sure you want to delete this account?', person.email)) return;
   if (profile !== actor || screen !== 'accounts') return;
@@ -4064,7 +4065,7 @@ async function deleteAccount(person) {
 }
 
 function reviewAccount(person) {
-  if (busy || profile?.role !== 'admin' || screen !== 'accounts') return;
+  if (busy || !elevated() || screen !== 'accounts') return;
   if (!person.verified) return say('This account must confirm its email before it can be approved.');
   const dialog = get('reviewAccountDialog');
   const form = get('reviewAccountForm');

@@ -135,6 +135,10 @@ Open the same job as the requester and assigned driver. Send a public message an
 
 In staging, verify one standard request and one building request with separate Officer, Foot Patrol / Firewatch, Driver, and manager sessions. Confirm the building request stays in patrol dispatch when adding driver assistance. Try both claim and completion orders, verify that the optional note appears on the Driver card and in **Communicate** after claim, and confirm that canceling the dialog leaves the request unchanged. Use two responders to try claiming the same slot at once, and submit assistance from two eligible sessions to verify that the request gets one Driver slot and at most one initial note.
 
+## Enable supervisor access to Accounts
+
+Apply [supervisor-accounts.sql](supabase/supervisor-accounts.sql) after the building self-assignment migration and before deploying the updated frontend. Supervisors can view, approve, block, unblock, and delete non-admin accounts. Reapply this migration if you previously applied the read-only version.
+
 ## Enable officer work location confirmation
 
 Apply [officer-request-location.sql](supabase/officer-request-location.sql) after the building self-assignment migration and before deploying the updated frontend. The existing Worker route handles request creation. **Work location** determines whether a request is routed to Driver or Foot Patrol / Firewatch. The selected location and building post are remembered per account in the current browser. Confirmation follows the device's local shift boundaries at 6 AM, 2 PM, and 10 PM.
