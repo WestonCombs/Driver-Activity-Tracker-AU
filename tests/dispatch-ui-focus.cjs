@@ -91,6 +91,11 @@ export function createClient() {
     from: table => new Query(table),
     auth:{onAuthStateChange:cb=>queueMicrotask(()=>cb('INITIAL_SESSION',{}))},
     rpc(name,args={}) {
+      if(name==='current_shift_roster')return result(['some','blocked','off','none','ended','unsure'].map((alert_status,i)=>({staff_id:'person'+i,role:'driver',name:'Synthetic Staff',listed_since:now(),alert_status})));
+      if(name==='check_in_shift'){fixture.checked=args;fixture.checkTime=now();}
+      if(name==='my_shift_status')return {abortSignal:()=>result({devices:[],attendance:fixture.checked?{[fixture.checked.p_role]:{checked_in_at:fixture.checkTime}}:{}})};
+      if(name==='shift_alert_summary')return {abortSignal:()=>result({role:'driver',alert_status:'some',reason:'some',devices:[{kind:'Computer',checked_at:now(),messages:true,requests:false,ready:true}]})};
+      if(['my_shift_status','report_shift_alerts','stop_shift_alerts','check_in_shift','shift_alert_summary'].includes(name))return {abortSignal:()=>result({id:'device',devices:[],checked_in_at:now()})};
       if(name==='dispatch_message_alerts' || name==='dispatch_request_alerts') {
         return {abortSignal:()=>result(fixture.events || [])};
       }
@@ -126,7 +131,7 @@ export function createClient() {
   };
 }
 `;
-const files=new Set(['index.html','shift-roster-demo.html','app.js','theme.js','style.css','workspace.css','messenger.js','notifications.js','notification-extras.js','shift-alerts.js','manifest.webmanifest']);
+const files=new Set(['boot.js','shell.js','site-clock.js','shift-phone.js','roster-status.js','install-policy.js','styles/tokens.css','styles/dispatch.css','styles/icons.css','index.html','shift-roster-demo.html','app.js','theme.js','style.css','workspace.css','messenger.js','notifications.js','notification-extras.js','shift-alerts.js','manifest.webmanifest']);
 const ext={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webmanifest':'application/manifest+json'};
 const server=http.createServer((req,res)=>{
   const file=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
@@ -194,7 +199,7 @@ async function tab(role,width,height,mobile=false) {
     await wait("document.querySelector('body.dispatch-demo h1')");
     return {...c,run,wait,click};
   }
-  const ready=role==='admin' || role==='supervisor' ? '#records .activity-table' : '#records .item';
+  const ready=role==='admin' || role==='supervisor' ? '#records .compact-table' : '#records .item';
   await wait("typeof mockRefresh === 'function' && document.querySelector("+JSON.stringify(ready)+")");
   return {...c,run,wait,click};
 }
@@ -220,6 +225,66 @@ async function main(){
 
   const driver=await tab('driver',390,844,true);
   await driver.send('Page.bringToFront');
+  if(process.env.SHIFT_ONLY){
+    const shot=async (t,name)=>{
+      await delay(300);
+      if(process.env.DISPATCH_TEST_SCREENSHOTS)fs.writeFileSync(path.join(process.env.DISPATCH_TEST_SCREENSHOTS,name+'.png'),Buffer.from((await t.send('Page.captureScreenshot',{format:'png'})).data,'base64'));
+    };
+    for(const width of [320,390,1200]){
+      await driver.send('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:width<500});
+      await driver.wait('!shiftCard.hidden');
+      await shot(driver,'card'+width);
+      await driver.click('#checkShift');
+      await driver.wait('shiftDialog.open');
+      await shot(driver,'sheet'+width);
+      assert(await driver.run('!shiftRequests.checked&&!shiftMessages.checked&&shiftPhone.disabled&&shiftDialog.scrollWidth<=shiftDialog.clientWidth+1'));
+      await driver.click('#shiftNo');
+      assert(!await driver.run('fixture.checked'));
+    }
+    await driver.click('#checkShift');
+    await driver.click('#shiftMessages');
+    await driver.click('#shiftYes');
+    await driver.wait('shiftResult.open');
+    assert.equal(await driver.run('resultHeading.textContent'),'You are checked in');
+    await driver.click('#resultActions button');
+    await driver.wait("cardTitle.textContent.includes('Checked in')");
+    const officer=await tab('post',320,740,true);
+    await officer.click('#checkShift');
+    assert(await officer.run('offerRequests.hidden&&shiftYes.disabled&&!chooseLocation.hidden'));
+    await officer.click('#shiftNo');
+    await officer.send('Page.bringToFront');
+    await officer.run("entry.elements.location.value='Synthetic Building A';entry.elements.location.dispatchEvent(new Event('change',{bubbles:true}))");
+    await officer.click('#checkShift');
+    await officer.wait('!shiftYes.disabled');
+    await officer.click('#shiftYes');
+    await officer.wait('shiftResult.open');
+    assert.equal(await officer.run('resultHeading.textContent'),'You are checked in');
+    assert(await officer.run('fixture.checked.p_post===2 && shiftStatus.textContent.includes("off")'));
+    const manager=await tab('supervisor',390,840,true);
+    await manager.send('Page.bringToFront');
+    await manager.click('#shiftMenu');
+    assert(await manager.run('shiftDialog.open&&shiftYes.disabled&&shiftCard.hidden'));
+    await manager.click('#shiftNo');
+    await manager.click('[data-page=roster]');
+    await manager.wait("document.querySelectorAll('.alert-chip').length===6");
+    await shot(manager,'roster');
+    await manager.click('#roster-status-person0');
+    await manager.wait('personAlerts.open && personDevices.childElementCount>0');
+    await shot(manager,'summary');
+    await manager.click('#personClose');
+    await manager.wait("document.activeElement.id==='roster-status-person0'");
+    await manager.run("window.dispatchEvent(new CustomEvent('dispatch-alert',{detail:'reports'}))");
+    await manager.wait("workspace.dataset.screen==='details'");
+    const admin=await tab('admin',1200,900);
+    await admin.click('#shiftMenu');
+    assert(await admin.run("shiftRequests.disabled && !offerRequests.hidden && presenceHint.textContent.includes('Admins do not get')"));
+    await admin.click('#shiftNo');
+    await admin.run("window.dispatchEvent(new CustomEvent('dispatch-alert',{detail:'reports'}))");
+    assert.equal(await admin.run('workspace.dataset.screen'),'glance');
+    for(const t of tabs) assert.deepEqual(t.errors,[]);
+    console.log('PASS shift card, cancel, check-in, role controls, roster summaries and focus');
+    return;
+  }
   await driver.run("window.originalAction=document.querySelector('#records [data-queue-action=claim]'); originalAction.focus(); fixture.jobs.unshift(fixture.newJob({id:2,title:'New synthetic request'}))");
   // Wait for the real five-second poll rather than calling refresh for this case.
   await driver.wait("document.querySelector('#records [data-job-id=\"2\"]')", 'periodic request update');
@@ -268,6 +333,7 @@ async function main(){
   console.log('PASS Officer revoke cancellation restores replaced help, surviving card or queue heading without a write');
 
   await officer.run("fixture.jobs=[fixture.newJob()]; fixture.rejectRequest=true; mockRefresh()");
+  await officer.wait("!document.querySelector('#notificationControls input[value=messages]').disabled");
   await officer.click('#notificationControls input[value=messages]');
   await officer.wait("mockEnabled('messages')");
   for(const rejected of [true,false]){
@@ -289,6 +355,7 @@ async function main(){
   await officer.run("fixture.events=[{event_id:'synthetic',occurred_at:new Date(Date.now()).toISOString()}];mockRefresh()");
   await officer.wait('!dispatchAlert.hidden && !dispatchAlertMessages.hidden');
   await officer.click('#shiftAction');
+  await officer.click('#shiftOptOutConfirm');
   await officer.wait('dispatchAlert.hidden');
   await officer.run("fixture.events=[{event_id:'after-stop',occurred_at:new Date(Date.now()).toISOString()}];mockRefresh()");
   assert(await officer.run('dispatchAlert.hidden && !shiftDialog.open'));
@@ -356,16 +423,17 @@ async function main(){
   assert.deepEqual(await admin.run('fixture.adminMutations'),[['tracker_lift_block',11],['removeOption',4]]);
   console.log('PASS option removal cancel and attempted rapid reopen preserve the opener; confirmed reset focuses the new option field');
 
-  await admin.click('[data-page=details]');
-  await admin.wait("document.querySelector('#records .activity-table [data-delete-job=\"1\"]')");
-  const deleteJob='#records .activity-table [data-delete-job="1"]';
+  await admin.click('[data-page=glance]');
+  await admin.wait("document.querySelector('#event-details-1 .delete-job')");
+  await admin.click('[aria-controls=event-details-1]');
+  const deleteJob='#event-details-1 .delete-job';
   await cancelConfirmation(deleteJob);
   assert.deepEqual(await admin.run('fixture.adminMutations'),[['tracker_lift_block',11],['removeOption',4]]);
   await admin.run('fixture.keepDeletedJob=true');
   await acceptConfirmation(deleteJob,deleteJob,3);
   await admin.run('fixture.keepDeletedJob=false');
-  await acceptConfirmation(deleteJob,'#records h2',4);
-  assert(await admin.run("!document.querySelector('#records [data-delete-job=\"1\"]')"));
+  await acceptConfirmation(deleteJob,'#records > h3',4);
+  assert(await admin.run("!document.querySelector('#event-details-1 .delete-job')"));
   assert.deepEqual(await admin.run('fixture.adminMutations'),[
     ['tracker_lift_block',11],['removeOption',4],['delete_unfinished_job',1],['delete_unfinished_job',1]
   ]);
@@ -379,10 +447,11 @@ async function main(){
   console.log('PASS deferred overlapping Lift refresh moves focus from the mounted opener to Active blocks');
 
   await admin.run("fixture.jobs.push(fixture.newJob({id:7, title:'Overlapping synthetic job'}))");
-  await admin.click('[data-page=details]');
-  await admin.wait("document.querySelector('#records .activity-table [data-delete-job=\"7\"]')");
-  await overlapConfirmation('#records .activity-table [data-delete-job="7"]','jobs',6,'#records .activity-table [data-delete-job="7"]','#records h2');
-  assert(await admin.run("!document.querySelector('#records [data-delete-job=\"7\"]')"));
+  await admin.click('[data-page=glance]');
+  await admin.wait("document.querySelector('#event-details-7 .delete-job')");
+  await admin.click('[aria-controls=event-details-7]');
+  await overlapConfirmation('#event-details-7 .delete-job','jobs',6,'#event-details-7 .delete-job','#records > h3');
+  assert(await admin.run("!document.querySelector('#event-details-7 .delete-job')"));
   console.log('PASS deferred overlapping delete refresh moves focus from the mounted opener to Open jobs');
 
   await admin.click('[data-page=options]');
@@ -418,8 +487,9 @@ async function main(){
     await supervisor.wait("document.querySelector('#workspace').dataset.screen==='options'");
     await supervisor.run('fixture.staleClaim.click()');
     assert.deepEqual(await supervisor.run('fixture.supervisorMutations'),[]);
-    await supervisor.click('[data-page=details]');
+    await supervisor.click('[data-page=glance]');
     await supervisor.wait("document.querySelector("+JSON.stringify(claim)+")");
+    if(width===390) await supervisor.wait("!document.querySelector('#notificationControls input[value=requests]').disabled");
     if(width===390) await supervisor.click('#notificationControls input[value=requests]');
     if(width===390) await supervisor.wait("mockEnabled('requests')");
     await supervisor.click(claim);
@@ -427,7 +497,7 @@ async function main(){
     if(width===390){
       await supervisor.wait("shiftDialog.open");
       await supervisor.click('#shiftNo');
-    }
+    }else if(await supervisor.run('shiftDialog.open'))await supervisor.click('#shiftNo');
     const finish='#supervisorRequests [data-queue-action=finish]';
     await supervisor.wait("document.querySelector("+JSON.stringify(finish)+") && !mockBusy()");
     await supervisor.click(finish);
@@ -440,6 +510,7 @@ async function main(){
 
   const patrol=await tab('patrol',1440,900);
   await patrol.send('Page.bringToFront');
+  await patrol.wait("!document.querySelector('#notificationControls input[value=requests]').disabled");
   await patrol.click('#notificationControls input[value=requests]');
   await patrol.wait("mockEnabled('requests')");
   await patrol.click('#records [data-queue-action=claim]');
@@ -492,7 +563,7 @@ async function main(){
   const captureDir=process.env.DISPATCH_TEST_SCREENSHOTS;
   const capture=async name=>{
     if(!captureDir)return;
-    const clip=await driver.run("(()=>{const el=setupHelp.open?setupHelp:shiftDialog.open?shiftDialog:profileNotifications;const {x,y,width,height}=el.getBoundingClientRect();return {x:x+scrollX,y:y+scrollY,width,height,scale:1}})()");
+    const clip=await driver.run("(()=>{const el=shiftDialog.open?shiftDialog:profileNotifications;const {x,y,width,height}=el.getBoundingClientRect();return {x:x+scrollX,y:y+scrollY,width,height,scale:1}})()");
     const {data}=await driver.send('Page.captureScreenshot',{format:'png',clip,captureBeyondViewport:true});
     fs.writeFileSync(path.join(captureDir,name+'.png'),Buffer.from(data,'base64'));
   };
@@ -501,22 +572,17 @@ async function main(){
     await driver.run("window.scrollTo(0,0)");
     await capture('notification-settings-'+width);
     assert(await driver.run("profileNotifications.getBoundingClientRect().width>0 && document.documentElement.scrollWidth<=innerWidth"));
-    assert(await driver.run("[...profileNotifications.querySelectorAll('input[role=switch]')].every(input=>input.nextElementSibling.classList.contains('notify-switch-track'))"));
-    for(const [button,guide] of [['iphoneHelp','iosGuide'],['androidHelp','androidGuide']]) {
-      await driver.click('#'+button);
-      await driver.wait("setupHelp.open && !document.getElementById('"+guide+"').hidden && [...document.getElementById('"+guide+"').querySelectorAll('img')].every(i=>i.complete&&i.naturalWidth>0)");
-      assert(await driver.run("document.getElementById('"+guide+"').querySelectorAll('.guide-steps li').length===6"));
-      await capture(guide+'-'+width);
-      assert(await driver.run("setupHelp.scrollWidth<=setupHelp.clientWidth+1 && setupHelp.getBoundingClientRect().width<=innerWidth && setupHelp.querySelector('.guide-footer button').getBoundingClientRect().bottom<=innerHeight"));
-      await driver.run('setupHelp.querySelector(".guide-content").scrollTop=setupHelp.querySelector(".guide-content").scrollHeight');
-      assert(await driver.run('setupHelp.querySelectorAll(".guide-note")[setupHelp.querySelectorAll(".guide-note").length-1].getBoundingClientRect().top < setupHelp.querySelector(".guide-footer").getBoundingClientRect().top'));
-      await driver.click('#setupHelp button');
-    }
+    assert(await driver.run("deviceAlerts.disabled && deviceStatus.textContent.includes('Not available yet')"));
+    await driver.click('#shiftAction');
+    await driver.wait('shiftDialog.open');
+    assert(await driver.run('shiftDialog.scrollWidth<=shiftDialog.clientWidth+1 && shiftHeading.textContent==="Receive Notifications for Shift"'));
+    await capture('check-in-'+width);
+    await driver.click('#shiftNo');
   }
   await driver.send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   await driver.click('#notificationControls input[value=requests]');
   await driver.wait("mockEnabled('requests')");
-  assert(await driver.run("shiftAction.hidden && !shiftDialog.open && deviceAlerts.disabled"));
+  assert(await driver.run("!shiftAction.hidden && !shiftDialog.open && deviceAlerts.disabled"));
   await driver.send('Page.reload');
   await delay(500);
   await driver.wait("document.querySelector('#records [data-queue-action=claim]')");
@@ -534,13 +600,13 @@ async function main(){
   await driver.click('#shiftNext');
   assert(await driver.run("!shiftYes.disabled && shiftName.textContent.includes('1st')"));
   await driver.click('#shiftYes');
-  assert(await driver.run("!shiftDialog.open && shiftStatus.textContent.includes('Shift notifications active') && shiftStatusDetail.textContent.includes('Expires')"));
+  assert(await driver.run("!shiftDialog.open && shiftStatus.textContent.includes('Shift alerts are on') && shiftStatusDetail.textContent.includes('Alerts stop')"));
   await driver.run("Date.now=()=>Date.parse('2026-12-25T14:00:00-05:00')");
-  await driver.wait("shiftAction.hidden");
+  await driver.wait("shiftStatus.textContent==='Shift alerts are off'");
   assert(await driver.run("!shiftDialog.open"));
   await driver.run("fixture.jobs=[fixture.newJob({id:99})];mockRefresh()");
   await driver.click('#records [data-queue-action=claim]');
-  await driver.wait("shiftDialog.open && shiftHeading.textContent==='Continue Receiving Notifications?'");
+  await driver.wait("shiftDialog.open && shiftHeading.textContent==='Keep alerts on for this shift?'");
   await capture('shift-renewal');
   await driver.click('#shiftYes');
   await driver.send('Emulation.setDeviceMetricsOverride',{width:1440,height:1200,deviceScaleFactor:1,mobile:false});
@@ -548,8 +614,9 @@ async function main(){
   await driver.click('#profileSections [data-section=notifications]');
   await capture('shift-active');
   await driver.click('#shiftAction');
-  assert(await driver.run("!shiftDialog.open && shiftAction.hidden && shiftStatus.textContent.includes('inactive')"));
-  console.log('PASS notification settings, phone guides, reload, driver claim, shift selection, consent and early stop');
+  await driver.click('#shiftOptOutConfirm');
+  await driver.wait("!shiftDialog.open && shiftStatus.textContent==='Shift alerts are off'");
+  console.log('PASS notification settings, mobile check-in, reload, driver claim, shift selection, consent and early stop');
   for(const t of tabs) assert.deepEqual(t.errors,[]);
 }
 main().catch(error=>{console.error(error.stack);process.exitCode=1;}).finally(()=>{

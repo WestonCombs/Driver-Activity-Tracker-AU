@@ -4,6 +4,8 @@ const types = {
 };
 export function canReceive(user, type) {
   if (user?.role === 'supervisor') return type === 'requests' || type === 'messages';
+  if (type === 'requests' && user?.role === 'admin' && user.managerControls === false) return false;
+  if (type==='requests' && user?.role==='post' && user.hasPatrolBuilding===false) return false;
   const roles = user?.roles || [];
   return type === 'requests' ? roles.some(role => role === 'driver' || role === 'patrol') :
     roles.some(role => ['post', 'driver', 'patrol', 'supervisor'].includes(role));
@@ -13,7 +15,7 @@ export const notificationWindowMs = 10 * 60 * 1000;
 export function setupNotifications({get, shiftSince, currentUser, playSound = () => {}}) {
   const controls = get('notificationControls');
   const status = get('notificationStatus');
-  const permission = get('notificationPermission');
+  const reportList=get('dispatchReports');
   const banner = get('dispatchAlert');
   const messages = {requests: get('dispatchAlertRequests'), messages: get('dispatchAlertMessages')};
   const announcements = {requests: get('announceDispatchRequests'), messages: get('announceDispatchMessages')};
@@ -147,7 +149,6 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
       if (!input.checked) clear(input.value);
     }
     const available = browserAvailable();
-    permission.disabled = !user || !available || !navigator.locks || Notification.permission !== 'default';
     status.textContent = hasUnsavedOptOut(user) ? unsavedWarning :
       user && (fallbackAccessDenied || Object.keys(types).some(type => fallbackRevocations.has(intentKey(user, type)) &&
         cachedFallback(user, type) === undefined)) ? 'Alert preferences could not be verified. Alerts are paused in this tab.' :
@@ -201,12 +202,10 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
     }).catch(() => {});
   }
 
-  controls.onchange = event => {
-    const input = event.target;
-    const user = currentUser();
-    if (!canReceive(user, input.value) || !navigator.locks) return;
-    const checked = input.checked;
-    const type = input.value;
+  async function set(user,type,checked) {
+    if (!user || user !== currentUser()) return false;
+    if (!canReceive(user,type) || !navigator.locks) return false;
+
     ++preferenceRevisions[type];
     const session = sessionRevision;
     const preferenceKey = intentKey(user, type);
@@ -222,7 +221,7 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
         recoverOptOut(user, type, revoked);
       }
       closeSystemAlert(user, type);
-      return;
+      return !enabled(user,type) && !optOutFailed(user,type);
     }
 
     const revoked = revocation(user, type);
@@ -231,7 +230,7 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
     const previous = consentId(read(key(user))[type]);
     const intent = Symbol();
     pending.set(preferenceKey, intent);
-    void navigator.locks.request(key(user), async () => {
+    await navigator.locks.request(key(user), async () => {
       if (pending.get(preferenceKey) !== intent) return;
       let writeFailed = false;
       try {
@@ -265,20 +264,14 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
         if (!hasUnsavedOptOut(user)) status.textContent = 'This browser could not save your alert preferences.';
       }
     });
+    return user===currentUser() && Boolean(enabled(user,type));
+  }
+  controls.onchange = async ({target}) => {
+    const ok=await set(currentUser(),target.value,target.checked);
+    if (ok) controls.dispatchEvent?.(new Event('preferencesaved'));
+    else if(!hasUnsavedOptOut(currentUser())) status.textContent='Changes not saved. Check your connection and try again.';
   };
 
-  permission.onclick = async () => {
-    try { await Notification.requestPermission(); }
-    catch {
-      const user = currentUser();
-      render();
-      if (!hasUnsavedOptOut(user)) {
-        status.textContent = 'The browser could not request notification permission.';
-      }
-      return;
-    }
-    render();
-  };
   get('dismissDispatchAlert').onclick = () => {
     const hadFocus = banner.contains(document.activeElement);
     for (const type of Object.keys(types)) clear(type);
@@ -314,7 +307,11 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
     messages[type].hidden = true;
     messages[type].textContent = '';
     announcements[type].textContent = '';
-    banner.hidden = Object.values(messages).every(message => message.hidden);
+    if(type==='requests'&&reportList){
+      reportList.textContent='';
+      reportList.hidden=true;
+    }
+    banner.hidden = Object.values(messages).every(message => message.hidden)&&reportList?.hidden!==false;
   }
 
   function closeSystemAlert(user, type) {
@@ -390,6 +387,9 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
       const seen = Object.fromEntries(Object.entries(read(storageKey)).filter(([, time]) => time >= recent));
       const fresh = unseen(confirmed, seen);
       if (!fresh.length) return;
+      const reports = type === 'requests' ? fresh.filter(e => String(e.event_id).startsWith('report:')).length : 0;
+      const body = reports === 0 ? types[type] : reports === fresh.length
+        ? 'A new report is available in the activity log.' : 'New job requests and reports are available.';
       const systemAlert = document.hidden && registration && Notification.permission === 'granted';
       // Leave the event unseen for any tab that can display it.
       if (document.hidden && !systemAlert) return;
@@ -398,7 +398,7 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
       catch { return; }
       if (systemAlert) {
         try {
-          await registration.showNotification('AU Dispatch Hub', {body: types[type], tag: tag(user, type)});
+          await registration.showNotification('AU Dispatch Hub', {body, tag: tag(user, type)});
           return;
         } catch {
           if (document.hidden || !eligible()) {
@@ -409,15 +409,29 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
           }
         }
       }
-      messages[type].textContent = types[type];
-      messages[type].hidden = false;
+      const navigate=detail=>window.dispatchEvent(new CustomEvent('dispatch-alert',{detail}));
+      if(reports&&reportList?.append){
+        for(let i=0;i<reports;i++){
+          const button=document.createElement('button');
+          button.className='alert-link';
+          button.textContent='A new report is available in the activity log.';
+          button.onclick=()=>navigate('reports');
+          reportList.append(button);
+        }
+        reportList.hidden=false;
+      }
+      if(reports<fresh.length||!reportList?.append){
+        messages[type].onclick=()=>navigate(type);
+        messages[type].textContent=reportList?.append?types[type]:body;
+        messages[type].hidden=false;
+      }
       banner.hidden = false;
-      announcements[type].replaceChildren(types[type]);
+      announcements[type].replaceChildren(body);
       playSound(user);
     });
   }
 
-  return {render: sync, reset, deliver, enabled(user, type) {
+  return {set,render: sync, reset, deliver, enabled(user, type) {
     if (!navigator.locks || !canReceive(user, type)) return false;
     if (fallbackStorage && !fallbackRevocations.has(intentKey(user, type))) refreshFallback(user);
     return Boolean(enabled(user, type));

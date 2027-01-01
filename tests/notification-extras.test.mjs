@@ -72,9 +72,10 @@ function pushFixture(t, publicKey='fixture-only') {
   const sub={endpoint:'https://fcm.googleapis.com/fcm/send/synthetic',toJSON(){return {endpoint:this.endpoint,keys:{p256dh:'synthetic',auth:'synthetic'}};},async unsubscribe(){subscription=null;return true;}};
   const registration={pushManager:{async getSubscription(){return subscription;},async subscribe(options){assert.equal(options.userVisibleOnly,true);subscribes++;return subscription=sub;}}};
   const store=new Map();
-  globals(t,{setInterval:()=>0,localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},isSecureContext:true,window:{PushManager:{},Notification:{}},Notification:{get permission(){return permission;},async requestPermission(){prompts++;return permission=permission==='denied'?'denied':'granted';}},
+  globals(t,{document:{createElement:()=>({}),addEventListener(){}},setInterval:()=>0,localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},isSecureContext:true,window:{PushManager:{},Notification:{}},Notification:{get permission(){return permission;},async requestPermission(){prompts++;return permission=permission==='denied'?'denied':'granted';}},
     navigator:{serviceWorker:{ready:Promise.resolve(registration),async register(){registers++;return registration;},async getRegistration(){return registration;}}}});
   const rpc=async (name,args)=>{
+    if(['my_shift_status','report_shift_alerts','stop_shift_alerts'].includes(name))return {data:{id:'device',devices:[]}};
     calls.push([name,args]);
     if(name==='save_dispatch_push') return {data:null};
     if(name==='remove_dispatch_push') return {data:true};
@@ -84,6 +85,9 @@ function pushFixture(t, publicKey='fixture-only') {
     dataset:{},querySelectorAll:()=>[],showModal(){this.open=true;},close(){this.open=false;}
   });
   const alerts={enabled:(_,type)=>type==='messages',render:async()=>{},reset(){}};
+  Object.assign(get('shiftResult'),{showModal(){this.open=true;},close(){this.open=false;}});
+  get('resultHeading').focus=()=>{};
+  Object.assign(get('resultActions'),{replaceChildren(){this.buttons=[];},append(b){this.buttons.push(b);}});
   const push=shiftAlerts(get,()=>user,alerts,rpc,publicKey);
   return {get,push,calls,counts:()=>({registers,subscribes,prompts}),setPermission:p=>permission=p};
 }
@@ -97,22 +101,25 @@ test('unconfigured device delivery is disabled and never prompts',async t=>{
 
 test('permission alone never enrolls, shift approval saves types and expiry, stop unsubscribes',async t=>{
   const f=pushFixture(t); await f.push.load();
-  const device=f.get('deviceAlerts');
-  device.checked=true; await device.onchange(); await flush();
-  assert.deepEqual(f.counts(),{registers:0,subscribes:0,prompts:1});
-  f.push.requestOrClaim(); f.get('shiftYes').onclick(); await flush();
+  f.push.requestOrClaim();
+  f.get('shiftPhone').checked=true;
+  await f.get('shiftYes').onclick();
+  assert.deepEqual(f.counts(),{registers:0,subscribes:0,prompts:0});
+  assert.equal(f.get('resultHeading').textContent,'Get alerts when the app is closed');
+  f.get('resultActions').buttons[0].onclick();await flush();
   assert.deepEqual(f.counts(),{registers:1,subscribes:1,prompts:1});
   const shifts=periods(Date.now());
   assert.deepEqual(f.calls.map(([name,args])=>[name,args.p_requests,args.p_messages,args.p_end]),
     [['save_dispatch_push',false,true,new Date(shifts[2].eligible?shifts[2].end:shifts[1].end).toISOString()]]);
-  f.get('shiftAction').onclick(); await flush();
+  await f.push.turnOff();
   assert.equal(f.calls.at(-1)[0],'remove_dispatch_push');
 });
 
 test('permission denied cannot create a subscription even with active consent',async t=>{
   const f=pushFixture(t); await f.push.load(); f.setPermission('denied');
   f.get('deviceAlerts').checked=true; await f.get('deviceAlerts').onchange();
-  f.push.requestOrClaim(); f.get('shiftYes').onclick(); await flush();
+  f.push.requestOrClaim(); f.get('shiftPhone').checked=true;await f.get('shiftYes').onclick(); await flush();
+  assert.equal(f.get('resultHeading').textContent,'Notifications are blocked');
   assert.equal(f.counts().subscribes,0); assert.equal(f.calls.length,0);
 });
 
@@ -153,8 +160,11 @@ test('worker uses only generic known payload types and reopens app when closed',
   await push({expires:delivery.expires,type:'messages',tag:'dispatch-messages:'+delivery.user_id,text:'private content'});
   assert.equal(shown.length,1); assert.equal(shown[0][1].body,'There is new activity in a job conversation.');
   await push({type:'unknown',tag:'x'}); assert.equal(shown.length,1);
-  handlers.notificationclick({notification:{close(){}},waitUntil:p=>done=p}); await done;
-  assert.deepEqual(opened,['https://synthetic.invalid/app/index.html']);
+  await push({expires:delivery.expires,type:'requests',report:true,tag:'dispatch-requests:'+delivery.user_id,text:'do not display'});
+  assert.equal(shown[1][1].body,'A new report is available in the activity log.');
+  assert.deepEqual({...shown[1][1].data},{category:'reports'});
+  handlers.notificationclick({notification:{data:shown[0][1].data,close(){}},waitUntil:p=>done=p}); await done;
+  assert.deepEqual(opened,['https://synthetic.invalid/app/?alert=messages']);
 });
 
 test('migration contains protected push RPCs, supervisor recipient/escallation and unbounded unread count',async()=>{
@@ -168,4 +178,16 @@ test('migration contains protected push RPCs, supervisor recipient/escallation a
   assert.match(sql,/grant execute on function public\.claim_dispatch_push\(\).*to service_role/);
   assert.match(sql,/on conflict do nothing/);
   assert.match(sql,/'comment_id',c\.id/);
+});
+test('report push is distinct from requests and contains no report details',async()=>{
+  const packets=[];
+  const rpc=async name=>name==='claim_dispatch_push'
+    ? ['1:123','report:2','report:3'].map(event_id=>({subscription_id:1,kind:'requests',event_id})) : delivery;
+  await runPushCycle({rpc,send:async(_,data)=>packets.push(JSON.parse(data))});
+  assert.equal(packets.length,3);
+  assert.equal(packets[1].report,true);
+  assert.equal(packets[1].event_id,undefined);
+  const sql=await readFile(new URL('../supabase/report-alerts.sql',import.meta.url),'utf8');
+  assert.match(sql,/p_type='requests' and a.role='supervisor' and j.is_statement/);
+  assert.match(sql,/j.created_at between p_after and now\(\)/);
 });

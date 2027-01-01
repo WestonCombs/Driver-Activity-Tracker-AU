@@ -11,13 +11,14 @@ export function safeEndpoint(value) {
 }
 
 // Dependency injection makes this testable without credentials, services or actual pushes.
+const isReport = event => event.kind === 'requests' && String(event.event_id).startsWith('report:');
 export async function runPushCycle({rpc, send}) {
   const claimed = await rpc('claim_dispatch_push', {});
   const groups = new Map();
   const totals = {claimed: claimed.length, sent: 0, skipped: 0, expired: 0, failed: 0};
   for (const event of claimed) {
     if (!['requests','messages'].includes(event.kind)) continue;
-    const key = `${event.subscription_id}:${event.kind}`;
+    const key = `${event.subscription_id}:${event.kind}:${isReport(event)?event.event_id:"queue"}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(event);
   }
@@ -36,7 +37,7 @@ export async function runPushCycle({rpc, send}) {
       }
       const {endpoint, keys, expires} = delivery;
       if (!Number.isFinite(expires) || expires <= Date.now()) { totals.skipped++; continue; }
-      const data = JSON.stringify({expires, type: first.kind, tag: `dispatch-${first.kind}:${delivery.user_id}`});
+      const data = JSON.stringify({expires, ...(isReport(first) ? {report:true} : {}), type: first.kind, tag: `dispatch-${first.kind}:${delivery.user_id}`});
       await send({endpoint, keys}, data, {TTL: Math.min(60, Math.max(0, Math.floor((expires-Date.now())/1000))), urgency: 'normal', timeout: 10000});
       totals.sent++;
     } catch (error) {

@@ -8,7 +8,13 @@ self.addEventListener('push', event => {
     const bodies = {requests: 'A new job request is available.', messages: 'There is new activity in a job conversation.'};
     if (!data || !Number.isFinite(data.expires) || data.expires <= Date.now() || !Object.hasOwn(bodies, data.type) || typeof data.tag !== 'string' ||
         !/^dispatch-(requests|messages):[0-9a-f-]{36}$/i.test(data.tag) || !data.tag.startsWith('dispatch-' + data.type + ':')) return;
-    await self.registration.showNotification('AU Dispatch Hub', {icon: "icons/hub-192.png", body: bodies[data.type], tag: data.tag});
+    const report=data.type==='requests'&&data.report===true;
+    await self.registration.showNotification('AU Dispatch Hub', {
+      icon:'icons/hub-192.png',
+      body:report?'A new report is available in the activity log.':bodies[data.type],
+      data:{category:report?'reports':data.type},
+      ...(report?{}:{tag:data.tag})
+    });
   })());
 });
 
@@ -23,7 +29,14 @@ self.addEventListener('notificationclick', event => {
       return location.origin === scope.origin &&
         (location.pathname === scope.pathname || location.pathname === index.pathname);
     });
-    if (app) await app.focus();
-    else if (self.clients.openWindow) await self.clients.openWindow(scope.href);
+    const category=event.notification.data?.category;
+    const valid=['requests','messages','reports'].includes(category);
+    if(app){
+      await app.focus();
+      if(valid)app.postMessage({alert:category});
+    }else if(self.clients.openWindow){
+      if(valid)scope.searchParams.set('alert',category);
+      await self.clients.openWindow(scope.href);
+    }
   })());
 });
