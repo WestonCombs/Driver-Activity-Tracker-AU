@@ -27,7 +27,7 @@
     <button type="button" data-target="active" hidden>My jobs</button>
     <button type="button" data-target="records">Request queue</button>
     <button type="button" data-target="entry">Start activity</button>
-    <button type="button" id="dispatchDuty" data-target="duty">Report for duty</button>
+    <button type="button" id="dispatchDriver" data-target="driver-help">Request Driver Assistance</button>
   </nav>
   <aside id="drawer" hidden>
     <button id="toggleTools" aria-label="More manager tools" aria-controls="managerNavigation" aria-expanded="false">More</button>
@@ -77,6 +77,7 @@
       <summary aria-label="Account menu"></summary>
       <div class="menu-panel">
         <div class="account-menu-group">
+          <button type="button" id="shiftMenu" hidden>Receive Notifications for Shift</button>
           <button type="button" id="recentMenu" hidden>Recent requests</button>
           <button type="button" id="openShiftRoster" hidden>Shift Roster</button>
           <button type="button" id="tools" hidden>Manager tools</button>
@@ -94,8 +95,9 @@
   <div id="announceDispatchMessages" class="dispatch-announcement" role="status"></div>
   <section id="dispatchAlert" class="dispatch-alert" hidden aria-label="Dispatch alert">
     <div>
-      <p id="dispatchAlertRequests" hidden></p>
-      <p id="dispatchAlertMessages" hidden></p>
+      <button class="alert-link" id="dispatchAlertRequests" hidden></button>
+      <div id="dispatchReports" hidden></div>
+      <button class="alert-link" id="dispatchAlertMessages" hidden></button>
     </div>
     <button type="button" id="dismissDispatchAlert" class="secondary">Dismiss</button>
   </section>
@@ -259,17 +261,20 @@
         </div>
         <button type="button" class="secondary" id="shiftAction" hidden>Turn off</button>
       </div>
-      <p class="muted">Alerts are off by default. Your choices apply to this account in this browser while Dispatch Hub is open.</p>
+      <p class="muted">Alerts are off by default. Choose alert types for this account in this browser. Closed-app alerts require a separate device registration.</p>
       <fieldset id="notificationControls">
         <legend>Alert types</legend>
-        <label><input type="checkbox" value="requests" aria-labelledby="requestAlertLabel" aria-describedby="requestAlertHelp"><span><strong id="requestAlertLabel">Job requests</strong><small id="requestAlertHelp">For eligible Driver, Patrol and Supervisor queues.</small></span></label>
+        <label><input type="checkbox" value="requests" aria-labelledby="requestAlertLabel" aria-describedby="requestAlertHelp"><span><strong id="requestAlertLabel">Job requests</strong><small id="requestAlertHelp">Eligible Driver, Patrol and Supervisor requests. Supervisors also receive incident and observation reports.</small></span></label>
         <label><input type="checkbox" value="messages" aria-labelledby="messageAlertLabel" aria-describedby="messageAlertHelp"><span><strong id="messageAlertLabel">Job conversations</strong><small id="messageAlertHelp">When someone sends a message on a job you requested or are assigned to.</small></span></label>
       </fieldset>
       <p id="notificationStatus" class="muted" role="status"></p>
-      <button type="button" id="notificationPermission" class="secondary">Allow browser alerts</button>
-      <label><input type="checkbox" id="notificationSound"> Play a sound for alerts</label>
-      <label><input type="checkbox" id="deviceAlerts"> Saved background alert preference</label>
+      <h3>How alerts reach this device</h3>
+      <p>While the app is open · Always on for the types you choose during your shift.</p>
+      <label><input type="checkbox" id="notificationSound"> Play a sound while the app is open</label>
+      <label><input type="checkbox" id="deviceAlerts" role="switch"> Minimized, locked or closed</label>
       <p class="muted" id="deviceStatus" role="status"></p>
+      <button id="phoneHelp" type="button" class="secondary" hidden>How to allow alerts</button>
+      <div id="otherDevices"></div>
     </section>
     <div id="profileSignIn">
       <section class="sheet" aria-labelledby="profilePasswordHeading">
@@ -385,6 +390,11 @@
         </form>
       </div>
     </section>
+    <section id="shiftCard" class="shift-consent-card" hidden>
+      <div><strong id="cardTitle"></strong> <span id="ownStatus"></span><p class="muted" id="cardDetail"></p></div>
+      <div class="shift-buttons"><button id="selectPost" hidden>Choose building</button>
+      <button id="checkShift">Receive Notifications for Shift</button><button class="secondary" id="nextShift" hidden></button></div>
+    </section>
     <div id="active"></div>
     <section id="supervisorRequests" aria-labelledby="supervisorRequestsTitle" hidden>
       <h3 id="supervisorRequestsTitle">Supervisor requests</h3>
@@ -406,6 +416,12 @@
         <span class="entry-field-label"><span>Building location</span><span class="entry-required" aria-hidden="true">Required</span></span>
         <select name="building" data-placeholder="Select a building location"></select>
       </label>
+      <fieldset id="otherAssistance" hidden>
+        <legend>Assistance needed</legend>
+        <label><input type="checkbox" name="assistance" value="driver"> Requires driver assistance</label>
+        <label><input type="checkbox" name="assistance" value="patrol"> Requires Foot Patrol / Firewatch assistance</label>
+        <label><input type="checkbox" name="assistance" value="supervisor"> Requires supervisor assistance</label>
+      </fieldset>
       <fieldset id="transportFields" hidden>
         <legend>Assistance</legend>
         <label><input type="checkbox" name="transportDriver"> Requires driver assistance</label>
@@ -424,6 +440,7 @@
       </label>
       <label class="entry-field">
         <span class="entry-field-label"><span>Notes</span><span id="notesStatus" class="entry-field-status">Optional</span></span>
+        <span id="reportNotice" class="muted" hidden>Supervisors with job request alerts on for this shift will be notified when you submit this report. Include the location in your notes.</span>
         <textarea name="notes" maxlength="500" rows="3"></textarea>
       </label>
       <div class="entry-actions">
@@ -470,6 +487,8 @@
         <h2 id="rosterShiftName"></h2>
         <p id="rosterShift" class="muted"></p>
         <nav id="rosterShortcuts" aria-label="Jump to roster role" hidden></nav>
+        <details id="statusKey"><summary>What alert status means</summary></details>
+        <p id="pushUnavailable" class="muted" hidden>Alerts for a closed app are not set up yet, so nobody can show All on.</p>
       </div>
       <p id="rosterStatus" role="status"></p>
       <div id="rosterGroups"></div>
@@ -511,17 +530,27 @@
     <button id="messengerSend" type="submit" aria-label="Send message"></button>
   </form>
 </section>
+<dialog id="personAlerts" class="access-dialog shift-sheet" aria-labelledby="personHeading">
+  <h2 id="personHeading" tabindex="-1" autofocus></h2><div id="personFacts"></div><p role="status" id="personProgress"></p><div id="personDevices"></div>
+  <p class="muted">This shows settings, not delivery. It does not mean an alert arrived or was read. Only this person can change them.</p>
+  <div class="job-dialog-actions"><button id="personClose">Close</button><button class="secondary" id="personRefresh">Refresh</button></div>
+</dialog>
+<dialog id="shiftResult" class="access-dialog shift-sheet" aria-labelledby="resultHeading">
+  <h2 id="resultHeading" tabindex="-1" autofocus></h2><p id="resultText" role="status"></p><div id="resultActions" class="job-dialog-actions"></div>
+</dialog>
 <dialog id="shiftOptOut" class="access-dialog" aria-labelledby="offTitle">
   <h2 id="offTitle">Turn off alerts for this shift?</h2>
   <p id="shiftOptOutTime"></p>
+  <label><input type="radio" name="stopScope" id="stopHere" checked> This device</label>
+  <label><input type="radio" name="stopScope" id="stopAll"> All my devices</label>
   <form method="dialog" class="job-dialog-actions">
     <button autofocus class="secondary">Keep alerts</button>
     <button type="button" id="shiftOptOutConfirm">Turn off</button>
   </form>
 </dialog>
-<dialog id="shiftDialog" class="access-dialog" aria-labelledby="shiftHeading" aria-describedby="shiftQuestion shiftExpiry">
+<dialog id="shiftDialog" class="access-dialog shift-sheet" aria-labelledby="shiftHeading" aria-describedby="shiftQuestion shiftExpiry">
   <h2 id="shiftHeading" tabindex="-1" autofocus></h2>
-  <p id="shiftQuestion"></p>
+  <p id="shiftQuestion"></p><div id="shiftFacts"></div><button id="chooseLocation" class="secondary" hidden>Choose location</button>
   <div class="shift-consent-pick">
     <button type="button" class="secondary icon-only" id="shiftBack" aria-label="Previous shift"></button>
     <div aria-live="polite">
@@ -531,18 +560,22 @@
     <button type="button" class="secondary icon-only" id="shiftNext" aria-label="Next shift"></button>
   </div>
   <p id="shiftExpiry" class="muted"></p>
+  <p id="shiftHint" class="muted"></p>
+  <fieldset id="shiftTypes"><legend>Alert types</legend>
+    <label id="offerRequests"><input type="checkbox" id="shiftRequests"><span>Job requests<small id="requestHint"></small></span></label>
+    <label><input type="checkbox" id="shiftMessages"><span>Job conversations<small>When someone messages on a job you requested or are assigned to.</small></span></label>
+  </fieldset>
+  <p id="typeHint"></p>
+  <fieldset><legend id="reachTitle">How alerts reach this device</legend>
+    <p id="openHint">While the app is open · Always on for the types you choose.</p>
+    <label><input id="shiftPhone" type="checkbox" role="switch"><span>Minimized, locked or closed<small id="phoneHint"></small></span></label>
+    <label id="offerSound"><input id="shiftSound" type="checkbox"><span>Play a sound while the app is open<small>Your phone controls sound for other alerts.</small></span></label>
+  </fieldset>
+  <p id="presenceHint" class="muted"></p><p id="shiftSaving" role="status"></p>
   <div class="job-dialog-actions">
     <button type="button" id="shiftYes">Turn on alerts</button>
     <button type="button" id="shiftNo" class="secondary">Not now</button>
   </div>
-</dialog>
-<dialog id="reportDutyDialog" class="access-dialog" aria-labelledby="reportDutyTitle" aria-describedby="reportDutyMessage">
-  <h2 id="reportDutyTitle">Report for Duty</h2>
-  <p id="reportDutyMessage"></p>
-  <form method="dialog" class="job-dialog-actions">
-    <button value="confirm">Report for Duty</button>
-    <button value="cancel" class="secondary" autofocus>Cancel</button>
-  </form>
 </dialog>
 <dialog id="additionalActivityDialog" class="access-dialog" aria-labelledby="additionalActivityTitle" aria-describedby="additionalActivityMessage additionalActivityQuestion">
   <h2 id="additionalActivityTitle">Start another activity?</h2>

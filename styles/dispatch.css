@@ -148,7 +148,7 @@ body[data-view="settings"] #dispatchNavigation { display: none; }
 #toggleTools { width: 100%; }
 body[data-view="settings"]:has(#operationsNavigation[hidden]) #messengerLaunch { margin-left: auto; }
 @media (hover: hover) { .dock :is(nav button, #toggleTools, #messengerLaunch):hover:not(:disabled) { background: var(--raised); color: var(--ink); } }
-[data-target="active"] { --icon: var(--i-job); } [data-target="records"] { --icon: var(--i-inbox); } [data-target="entry"] { --icon: var(--i-plus); } [data-target="duty"] { --icon: var(--i-duty); }
+[data-target="active"] { --icon: var(--i-job); } [data-target="records"] { --icon: var(--i-inbox); } [data-target="entry"] { --icon: var(--i-plus); } [data-target="driver-help"] { --icon: var(--i-job); }
 [data-page="glance"] { --icon: var(--i-board); } [data-page="details"] { --icon: var(--i-list); } [data-page="roster"] { --icon: var(--i-roster); }
 [data-page="accounts"], #accountsMenu { --icon: var(--i-accounts); } [data-page="roles"], #rolesMenu { --icon: var(--i-key); }
 [data-page="options"], #manageOptions { --icon: var(--i-sliders); } [data-page="audit"], #auditMenu { --icon: var(--i-log); }
@@ -230,9 +230,9 @@ main { min-height: 100dvh; padding-bottom: calc(var(--dock) + 32px + env(safe-ar
 .entry-field-label > :last-child:not(:first-child), .job-dialog-optional { color: var(--ink-3); font-size: .8125rem; font-weight: 400; }
 .entry-field:has(select[name="location"]:not(:required)) .entry-required, .entry-field:has(select[name="location"]:required) .entry-optional-location { display: none; }
 .entry-required { color: var(--ink-3); font-size: .8125rem; font-weight: 400; }
-#transportFields { display: grid; gap: 12px; }
-#transportFields legend, #signup legend, #reviewAccountForm legend, #optionTypes legend, #transportConfig legend { margin-bottom: 8px; font-weight: 500; }
-#transportFields label:has(> input[type="checkbox"]), #transportConfig label, #requiresLocationLabel, .accounts-filter { display: flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 400; }
+:is(#transportFields, #otherAssistance) { display: grid; gap: 12px; }
+:is(#transportFields, #otherAssistance) legend, #signup legend, #reviewAccountForm legend, #optionTypes legend, #transportConfig legend { margin-bottom: 8px; font-weight: 500; }
+:is(#transportFields, #otherAssistance) label:has(> input[type="checkbox"]), #transportConfig label, #requiresLocationLabel, .accounts-filter { display: flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 400; }
 #transportCoverageFields { display: grid; gap: 12px; }
 .entry-actions { display: grid; gap: 8px; }
 .entry-help { margin-top: -8px; font-size: .875rem; }
@@ -456,7 +456,7 @@ button.status-icon { min-height: 44px; padding: 0 12px; border: 1px solid var(--
 #notificationControls :disabled { opacity: .6; }
 #notificationPermission { justify-self: start; }
 .shift-consent-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: var(--r-control); background: var(--raised); }
-.shift-consent-card[data-active="true"] strong { color: var(--complete); }
+
 
 /* Sign-in and account pages */
 main > .access-card { display: grid; gap: 8px; max-width: 440px; }
@@ -752,3 +752,53 @@ dialog form { display: grid; gap: 12px; }
 .shift-consent-pick { overflow-wrap:anywhere; }
 
 #shiftDialog[data-renew="true"] .shift-consent-pick { grid-template-columns: 1fr; }
+
+/* Shift consent and per-person delivery settings */
+#shiftCard, #shiftStatusCard, .shift-buttons { flex-wrap:wrap; min-width:0; }
+#shiftCard { background:var(--surface); border:1px solid var(--line); border-radius:var(--r-card,14px); padding:16px; }
+.shift-buttons { display:flex; gap:8px; }
+#shiftCard button,#shiftStatusCard button,#shiftMenu,.shift-sheet button { white-space:normal; height:auto; min-height:44px; max-width:100%; overflow-wrap:anywhere; }
+.shift-sheet { overflow-wrap:anywhere; overscroll-behavior:contain; }
+.shift-sheet p:empty { display:none; }
+.shift-sheet p, .shift-sheet fieldset { margin-block:12px; }
+.shift-sheet fieldset { border:0; border-top:1px solid var(--line); padding:12px 0 0; min-width:0; }
+.shift-sheet legend, .shift-sheet h3 { font-size:1rem; font-weight:600; }
+.shift-sheet label,#shiftOptOut label { display:flex; align-items:flex-start; gap:12px; min-height:44px; padding:8px 0; }
+.shift-sheet small { display:block; color:var(--ink-2); font-size:.875rem; font-weight:400; }
+.shift-sheet input[type=checkbox],#shiftOptOut input { flex:none; width:20px; height:20px; accent-color:var(--accent-ink); }
+:is(#shiftDialog,#profileNotifications) input[role=switch] { appearance:none; width:42px; height:24px; border-radius:16px; background:var(--ink-3); padding:3px; border:none; }
+input[role=switch]::before { content:""; display:block; background:var(--surface); width:18px; height:18px; border-radius:50%; }
+:is(#shiftDialog,#profileNotifications) input[role=switch]:checked { background:var(--accent-ink); }
+input[role=switch]:checked::before { transform:translateX(18px); }
+.shift-sheet .job-dialog-actions { position:sticky; bottom:0; padding:10px 0; background:var(--surface); z-index:1; flex-wrap:wrap; }
+.shift-line { display:flex; justify-content:space-between; gap:12px; padding:7px 0; border-bottom:1px solid var(--line); font-size:.9rem; }
+.shift-line span { color:var(--ink-2); }
+.shift-line strong { text-align:right; font-weight:500; }
+#statusKey { border-top:1px solid var(--line); margin-top:12px; }
+#statusKey summary { padding:14px 0; cursor:pointer; font-weight:500; }
+#statusKey p { display:grid; grid-template-columns:minmax(110px,auto) 1fr; align-items:start; gap:10px; margin:8px 0; font-size:.875rem; }
+.roster-identity { min-width:0; overflow-wrap:anywhere; }
+button.alert-chip { display:inline-flex; align-items:center; min-height:44px; width:auto; padding:0; background:transparent; border:none; box-shadow:none; color:inherit; }
+.alert-token { font-size:.8125rem; line-height:1.5; border-radius:var(--r-tag); padding:3px 8px; background:var(--raised); color:var(--ink); font-weight:600; white-space:nowrap; width:fit-content; }
+.alert-token b { color:var(--ink-3); margin-right:6px; font-size:1rem; }
+.alert-token.all b { color:var(--complete); }
+.alert-token.some b { color:var(--pending); }
+.alert-token:is(.off,.blocked) b { color:var(--danger); }
+.alert-chip:hover .alert-token { background:var(--pressed); }
+@media(max-width:599px){
+  .shift-buttons,#shiftCard button,#shiftStatusCard button { width:100%; }
+  .shift-sheet .job-dialog-actions { display:grid; grid-template-columns:1fr; gap:6px; }
+}
+@media(min-width:900px){
+  #workspace > #shiftCard { grid-column:1 / -1; grid-row:1; }
+  #workspace[data-screen=post]:has(#shiftCard:not([hidden])) > #entry { grid-row:2 / span 4; }
+  #workspace:is([data-screen=driver],[data-screen=patrol]):has(#shiftCard:not([hidden])) > #entry { grid-row:2 / span 6; }
+}
+
+
+.dispatch-alert .alert-link { display:block; padding:6px 0; background:transparent; color:var(--ink); font-weight:500; text-align:left; text-decoration:underline; text-underline-offset:3px; }
+#dispatchReports { max-height:24vh; overflow:auto; }
+.shift-sheet .job-dialog-actions { box-shadow:0 22px var(--surface); }
+#personDevices h3 { margin:16px 0 6px; }
+#shiftFacts, #personFacts { margin-top:10px; }
+@media(max-width:340px){ #checkShift { padding-inline:30px; text-wrap:balance; } }

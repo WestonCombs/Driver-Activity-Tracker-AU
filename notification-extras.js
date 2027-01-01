@@ -59,6 +59,7 @@ export function setupAlertSound({get, currentUser}) {
     render();
     unlock();
   };
+  window.addEventListener('storage',event=>{const person=currentUser();if(person&&event.key===key(person))render();});
   window.addEventListener('pointerdown', unlock, {passive: true});
   window.addEventListener('keydown', unlock);
   return {render, play(user) {

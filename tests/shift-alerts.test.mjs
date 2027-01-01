@@ -14,7 +14,7 @@ test('only a submission or claim triggers automatic initial consent or renewal; 
   assert.equal(shouldAsk({},end,false,true),false);
   assert.equal(shouldAsk({},end,true,true),true);
   assert.equal(shouldAsk({end:time('06:00')},end,false,true),false);
-  assert.equal(shouldAsk({},end,true,false),false);
+  assert.equal(shouldAsk({},end,true,false),true);
   assert.equal(shouldAsk({end},end-1,true,true),false);
   assert.equal(shouldAsk({end},end,false,true),false);
   assert.equal(shouldAsk({end},end,true,true),true);
@@ -39,7 +39,7 @@ test('classifies only dispatch request submissions and claims, excluding ordinar
 test('loading, polling, and shift expiry never open a consent dialog; successful requests and claims do',async t=>{
   const nodes=new Map(), storage=new Map();
   const get=id=>{
-    if(!nodes.has(id)) nodes.set(id,{open:false,dataset:{},querySelectorAll:()=>[],showModal(){this.open=true;},close(){this.open=false;}});
+    if(!nodes.has(id)) nodes.set(id,{open:false,focus(){},setAttribute(){},replaceChildren(){},append(){},dataset:{},querySelectorAll:()=>[],showModal(){this.open=true;},close(){this.open=false;}});
     return nodes.get(id);
   };
   const user={id:'fixture',session_id:'fixture-session',role:'driver',roles:['driver']};
@@ -49,31 +49,33 @@ test('loading, polling, and shift expiry never open a consent dialog; successful
   Date.now=()=>now;
   t.after(()=>{Date.now=originalNow;});
   const globals={localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},
-    setInterval:fn=>{tick=fn;return 0;}};
+    document:{createElement:()=>({append(){}}),addEventListener(){}},setInterval:(fn,ms)=>{if(ms===1000)tick=fn;return 0;}};
   for(const [name,value] of Object.entries(globals)){
     const old=Object.getOwnPropertyDescriptor(globalThis,name);
     Object.defineProperty(globalThis,name,{value,configurable:true});
     t.after(()=>old?Object.defineProperty(globalThis,name,old):delete globalThis[name]);
   }
-  const ui=shiftAlerts(get,()=>user,alerts,()=>assert.fail('unexpected network call'),'');
+  const ui=shiftAlerts(get,()=>user,alerts,async name=>{assert.notEqual(name,'check_in_shift');return {data:{devices:[],id:'test'}};},'');
   await ui.load(); tick(); assert.equal(get('shiftDialog').open,false);
   ui.requestOrClaim(); assert.equal(get('shiftDialog').open,true);
-  get('shiftYes').onclick(); assert(ui.active()); assert(!get('shiftDialog').open);
+  await get('shiftYes').onclick(); assert(ui.active()); assert(!get('shiftDialog').open);
   now=time('14:00'); tick(); assert(!ui.active()); assert(!get('shiftDialog').open);
   ui.reset(); await ui.load(); assert(!get('shiftDialog').open);
-  ui.requestOrClaim(); assert(get('shiftDialog').open); assert.equal(get('shiftHeading').textContent,'Continue Receiving Notifications?');
+  ui.requestOrClaim(); assert(get('shiftDialog').open); assert.equal(get('shiftHeading').textContent,'Keep alerts on for this shift?');
   get('shiftNo').onclick(); ui.requestOrClaim(); assert(!get('shiftDialog').open);
-  get('shiftAction').onclick(); assert(!get('shiftDialog').open);
+
   now+=899999; ui.requestOrClaim(); assert(!get('shiftDialog').open);
   now++; tick(); assert(!get('shiftDialog').open);
   ui.requestOrClaim(); assert(get('shiftDialog').open);
-  get('shiftYes').onclick(); assert(ui.active());
-  get('shiftAction').onclick(); assert(!ui.active());
-  now=time('21:00'); ui.requestOrClaim(); assert.equal(get('shiftName').textContent,'3rd Shift · Night Shift');
-  get('shiftBack').onclick(); assert(!get('shiftYes').disabled);
-  get('shiftBack').onclick(); assert(get('shiftYes').disabled);
-  get('shiftNo').onclick(); now+=900000; alerts.enabled=()=>false;
-  ui.requestOrClaim(); assert(!get('shiftDialog').open);
+  await get('shiftYes').onclick(); assert(ui.active());
+  get('shiftAction').onclick();assert(ui.active());
+  get('shiftOptOutConfirm').onclick();assert(!ui.active());
+  await new Promise(resolve=>setImmediate(resolve));
+  get('shiftResult').close();
+  now=time('21:00');ui.requestOrClaim();assert(!get('shiftDialog').open);
+  now=time('22:00');alerts.enabled=()=>false;
+  ui.requestOrClaim();assert(get('shiftDialog').open);assert(get('shiftYes').disabled);
+  assert(!get('shiftMessages').checked&&!get('shiftRequests').checked);
 });
 test('overnight uses Eastern time across daylight saving transitions',()=>{
   for(const [date,hours] of [['2026-03-08',7],['2026-11-01',9]]) {
@@ -81,4 +83,35 @@ test('overnight uses Eastern time across daylight saving transitions',()=>{
     assert.equal(shift.name,'3rd Shift');
     assert.equal(shift.end-shift.start,hours*3600000);
   }
+});
+
+test('supervisors can start shift alerts from settings before claiming work',async t=>{
+  const nodes=new Map(), storage=new Map();
+  const get=id=>{
+    if(!nodes.has(id)) nodes.set(id,{open:false,focus(){},setAttribute(){},replaceChildren(){},append(){},dataset:{},querySelectorAll:()=>[],showModal(){this.open=true;},close(){this.open=false;}});
+    return nodes.get(id);
+  };
+  const user={id:'fixture',session_id:'fixture-session',role:'supervisor',roles:['supervisor']};
+  const alerts={enabled:(_,type)=>type==='requests',render:async()=>{},reset:()=>{}};
+  let tick, now=time('12:00');
+  const originalNow=Date.now;
+  Date.now=()=>now;
+  t.after(()=>{Date.now=originalNow;});
+  const globals={localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},
+    document:{createElement:()=>({append(){}}),addEventListener(){}},setInterval:(fn,ms)=>{if(ms===1000)tick=fn;return 0;}};
+  for(const [name,value] of Object.entries(globals)){
+    const old=Object.getOwnPropertyDescriptor(globalThis,name);
+    Object.defineProperty(globalThis,name,{value,configurable:true});
+    t.after(()=>old?Object.defineProperty(globalThis,name,old):delete globalThis[name]);
+  }
+  const ui=shiftAlerts(get,()=>user,alerts,async name=>{assert.notEqual(name,'check_in_shift');return {data:{devices:[],id:'test'}};},'');
+  await ui.load(); tick(); assert.equal(get('shiftDialog').open,false);
+
+  assert.equal(get('shiftAction').hidden,false);
+  assert.equal(get('shiftAction').disabled,false);
+  get('shiftAction').onclick();
+  assert(get('shiftDialog').open);
+  await get('shiftYes').onclick();
+  assert(ui.active());
+  assert.equal(get('shiftAction').textContent,'Turn off alerts');
 });

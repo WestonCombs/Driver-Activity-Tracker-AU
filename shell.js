@@ -1,3 +1,4 @@
+import {periods} from './site-clock.js';
 // Presentation around the existing app: which view is showing, the shift rule and the dock's current item.
 // It reads the DOM that app.js maintains and never calls the server.
 const get = id => document.getElementById(id);
@@ -9,10 +10,8 @@ export const shifts = [
   {name: '3rd shift', from: 22, hours: '10 PM to 6 AM', until: '6 AM'}
 ];
 export function shiftAt(now) {
-  const minutes = now.getHours() * 60 + now.getMinutes();
-  const passed = (minutes - 360 + 1440) % 1440;
-  const left = 480 - passed % 480;
-  return {...shifts[Math.floor(passed / 480)], elapsed: (480 - left) / 480, left};
+  const p=periods(+now)[1];
+  return {...shifts.find(x=>x.name===p.label),elapsed:(now-p.start)/(p.end-p.start),left:Math.ceil((p.end-now)/60000)};
 }
 const spoken = left => [left >= 60 && Math.floor(left / 60) + ' h', left % 60 && left % 60 + ' min'].filter(Boolean).join(' ');
 
@@ -30,7 +29,7 @@ export function renderShiftRule(host, now = new Date()) {
   host.children[0].textContent = name;
   host.children[2].textContent = spoken(left) + ' left';
   host.style.setProperty('--elapsed', elapsed);
-  host.setAttribute('aria-label', name + ', ' + hours + ', ' + spoken(left) + ' left until ' + until);
+  host.setAttribute('aria-label', name + ', ' + hours + ' ET, ' + spoken(left) + ' left until ' + until);
 }
 
 const rule = get('shiftRule');
@@ -52,7 +51,7 @@ syncView();
 // Marks the section nearest the top, so the dock answers "where am I" on a long queue.
 function syncSection() {
   if (dispatch.hidden) return;
-  const sections = [...dispatch.querySelectorAll('[data-target]:not([hidden], [data-target="duty"])')]
+  const sections = [...dispatch.querySelectorAll('[data-target]:not([hidden], [data-target="driver-help"])')]
     .map(button => ({button, box: get(button.dataset.target)?.getBoundingClientRect()})).filter(item => item.box?.height);
   const line = innerHeight * .4;
   const current = sections.filter(item => item.box.top <= line).sort((a, b) => b.box.top - a.box.top)[0] || sections[0];

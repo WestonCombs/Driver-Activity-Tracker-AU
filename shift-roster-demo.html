@@ -61,7 +61,7 @@
         <option>Loaded dashboard</option>
         <option>Sent request</option>
         <option>Claimed job</option>
-        <option>Report for Duty</option>
+        <option>Receive Notifications for Shift</option>
       </select>
     </label>
     <div class="actions">
@@ -72,10 +72,10 @@
   </section>
 </main>
 <dialog id="duty" aria-labelledby="duty-title" aria-describedby="duty-message">
-  <h2 id="duty-title">Report for Duty</h2>
+  <h2 id="duty-title">Receive Notifications for Shift</h2>
   <p id="duty-message"></p>
   <form method="dialog" class="actions">
-    <button value="confirm" class="primary">Report for Duty</button>
+    <button value="confirm" class="primary">Receive Notifications for Shift</button>
     <button value="cancel" autofocus>Cancel</button>
   </form>
 </dialog>
@@ -127,7 +127,7 @@
     const established = events.filter(item => item.time >= priorStart && item.time < boundary - hour).length >= 2;
     const current = events.filter(item => item.time >= boundary);
     const early = events.some(item => item.time >= boundary - hour && item.time < boundary);
-    if (current.some(item => item.label === 'Report for Duty' || item.time >= boundary + 2 * hour)) return 'active';
+    if (current.some(item => item.label === 'Receive Notifications for Shift' || item.time >= boundary + 2 * hour)) return 'active';
     if (!established && (current.length || early)) return 'active';
     if (established && current.length && now < boundary + 2 * hour) return 'overtime';
     return null;
@@ -192,14 +192,14 @@
     if (!clock.reportValidity()) return;
     const member = people.find(candidate => candidate.id === person.value);
     const item = {id: member.id, label: event.value, time: new Date(clock.value).getTime()};
-    if (item.label !== 'Report for Duty') {
+    if (item.label !== 'Receive Notifications for Shift') {
       record(item);
       return;
     }
     reporting = item;
     const assignment = member.role === 'Officer' ? 'Officer at ' + member.post
       : member.role === 'Driver' ? 'Driver' : 'Foot Patrol / Firewatch at ' + member.post;
-    get('duty-message').textContent = 'This does not create a job. It tells your supervisor you are on shift and ready to work as ' + assignment + '.';
+    get('duty-message').textContent = 'Demo only. No real notifications are sent. Check in as ' + assignment + '.';
     duty.returnValue = '';
     duty.showModal();
   };

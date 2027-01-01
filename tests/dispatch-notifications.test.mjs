@@ -511,3 +511,22 @@ test('shift gate suppresses banners and sound before opt-in and on expiry during
   await scoped.deliver(b.user,'requests',async()=>[event('allowed')],()=>true);
   assert.equal(b.sounds.length,1);
 });
+test('supervisor report banners respect shift consent, deduplicate and retain concurrent requests', async t => {
+  const b = browser(t, false);
+  b.user.role = 'supervisor';
+  b.user.roles = ['supervisor'];
+  await b.toggle(b.requests,true);
+  let since = 0;
+  const alerts = b.setup(() => since);
+  const deliver = (...events) => alerts.deliver(b.user,'requests',async()=>events,()=>true);
+  await deliver(event('report:1'));
+  assert.equal(b.sounds.length,0);
+  since = Date.now();
+  const report = event('report:2');
+  await deliver(report);
+  await deliver(report);
+  assert.equal(b.sounds.length,1);
+  assert.equal(b.get('dispatchAlertRequests').textContent,'A new report is available in the activity log.');
+  await deliver(event('report:3'),event('4:123'));
+  assert.match(b.get('dispatchAlertRequests').textContent,/job requests and reports/);
+});
