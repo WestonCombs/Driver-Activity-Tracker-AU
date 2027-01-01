@@ -15,29 +15,19 @@ export function safeEndpoint(value) {
 const isReport = (event) => event.kind === 'requests' && String(event.event_id).startsWith('report:');
 export async function runPushCycle({ rpc, send }) {
   const claimed = await rpc('claim_dispatch_push', {});
-  const groups = new Map();
   const totals = { claimed: claimed.length, sent: 0, skipped: 0, expired: 0, failed: 0 };
-  for (const event of claimed) {
-    if (!['requests', 'messages'].includes(event.kind)) continue;
-    const key = `${event.subscription_id}:${event.kind}:${isReport(event) ? event.event_id : 'queue'}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(event);
-  }
-  const queue = groups.values();
+  // Jobs need independent text and tags even when a single wake-up claims several.
+  const queue = claimed.values();
   async function worker() {
-    for (const events of queue) {
+    for (const first of queue) {
+      if (!['requests', 'messages'].includes(first.kind)) continue;
       let delivery;
-      const first = events[0];
       try {
-        // Even if the first event was read/revoked, another event may remain eligible.
-        for (const event of events) {
-          delivery = await rpc('dispatch_push_delivery', {
-            p_subscription: event.subscription_id,
-            p_kind: event.kind,
-            p_event: event.event_id,
-          });
-          if (delivery) break;
-        }
+        delivery = await rpc('dispatch_push_delivery', {
+          p_subscription: first.subscription_id,
+          p_kind: first.kind,
+          p_event: first.event_id,
+        });
         if (
           !delivery || !safeEndpoint(delivery.endpoint) || !/^[0-9a-f-]{36}$/i.test(delivery.user_id) ||
           !/^[A-Za-z0-9_-]{87}=?$/.test(delivery.keys?.p256dh || '') ||
@@ -53,6 +43,7 @@ export async function runPushCycle({ rpc, send }) {
         }
         const data = JSON.stringify({
           expires,
+          ...(delivery.radio ? {radio:{job:delivery.radio.job,title:delivery.radio.title,body:delivery.radio.body}} : {}),
           ...(isReport(first) ? { report: true } : {}),
           type: first.kind,
           tag: `dispatch-${first.kind}:${delivery.user_id}`,
@@ -78,6 +69,6 @@ export async function runPushCycle({ rpc, send }) {
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(8, groups.size) }, worker));
+  await Promise.all(Array.from({ length: Math.min(8, claimed.length) }, worker));
   return totals;
 }

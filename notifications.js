@@ -318,8 +318,11 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
     if (!user || !navigator.locks || !('serviceWorker' in navigator)) return;
     void navigator.locks.request(deliveryLock, async () => {
       const registration = await navigator.serviceWorker.getRegistration(new URL('./', document.baseURI));
-      const displayed = await registration?.getNotifications({tag: tag(user, type)});
-      for (const alert of displayed ?? []) alert.close();
+      const prefix=tag(user,type);
+      const displayed=await registration?.getNotifications({});
+      for (const alert of displayed ?? []) {
+        if (alert.tag===prefix || alert.tag?.startsWith(prefix+':')) alert.close();
+      }
     }).catch(() => {});
   }
 
@@ -388,8 +391,10 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
       const fresh = unseen(confirmed, seen);
       if (!fresh.length) return;
       const reports = type === 'requests' ? fresh.filter(e => String(e.event_id).startsWith('report:')).length : 0;
-      const body = reports === 0 ? types[type] : reports === fresh.length
-        ? 'A new report is available in the activity log.' : 'New job requests and reports are available.';
+      const describe=e=>e.radio?.title && e.radio?.body ? e.radio.title+'\n'+e.radio.body : '';
+      const detailed=fresh.map(describe).filter(Boolean).join('\n');
+      const body = detailed || (reports === 0 ? types[type] : reports === fresh.length
+        ? 'A new report is available in the activity log.' : 'New job requests and reports are available.');
       const systemAlert = document.hidden && registration && Notification.permission === 'granted';
       // Leave the event unseen for any tab that can display it.
       if (document.hidden && !systemAlert) return;
@@ -411,10 +416,10 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
       }
       const navigate=detail=>window.dispatchEvent(new CustomEvent('dispatch-alert',{detail}));
       if(reports&&reportList?.append){
-        for(let i=0;i<reports;i++){
+        for(const report of fresh.filter(e=>type==='requests' && String(e.event_id).startsWith('report:'))){
           const button=document.createElement('button');
           button.className='alert-link';
-          button.textContent='A new report is available in the activity log.';
+          button.textContent=describe(report)||'A new report is available in the activity log.';
           button.onclick=()=>navigate('reports');
           reportList.append(button);
         }
@@ -422,7 +427,7 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
       }
       if(reports<fresh.length||!reportList?.append){
         messages[type].onclick=()=>navigate(type);
-        messages[type].textContent=reportList?.append?types[type]:body;
+        messages[type].textContent=reportList?.append?(fresh.filter(e=>!String(e.event_id).startsWith('report:')).map(describe).filter(Boolean).join('\n')||types[type]):body;
         messages[type].hidden=false;
       }
       banner.hidden = false;

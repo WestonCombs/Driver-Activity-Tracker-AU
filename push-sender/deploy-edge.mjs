@@ -95,13 +95,15 @@ async function deploy() {
   if(!connected) throw Error();
   stage = 'database triggers';
   await api('/database/query', { query: sql });
+  stage = 'radio notification migration';
+  await api('/database/query',{query:read('../supabase/dispatch-radio.sql')});
   stage = 'verify triggers';
   const [check] = await api('/database/query', {
     query:
       "select count(*) as installed from pg_trigger where tgname in ('dispatch_push_created','dispatch_push_changed','dispatch_push_message') and tgenabled='O' and tgfoid='tracker_private.wake_dispatch_push()'::regprocedure",
   });
   if (Number(check.installed) !== 3) throw Error();
-  console.log('Dispatch push ready. Probe passed and all three triggers are enabled.');
+  console.log('Radio notifications ready. Migration and probe passed. All three triggers are enabled.');
 }
 deploy().catch((e) => {
   console.error('Setup stopped at ' + stage + (/^\d{3}$/.test(e.message) ? ' (HTTP ' + e.message + ')' : ''));

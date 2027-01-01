@@ -142,13 +142,13 @@ test('sender rechecks eligibility, groups notifications, skips unsafe endpoints,
     assert.equal(options.TTL,60); sent.push([sub,JSON.parse(data)]);
     if(sub.endpoint.endsWith('expired')) throw Object.assign(new Error('synthetic expired'),{statusCode:410});
   }});
-  assert.deepEqual(result,{claimed:5,sent:1,skipped:2,expired:1,failed:0});
+  assert.deepEqual(result,{claimed:5,sent:1,skipped:3,expired:1,failed:0});
   assert.equal(sent.length,2); assert.deepEqual(Object.keys(sent[0][1]).sort(),['expires','tag','type']);
   assert.equal(calls.at(-1)[0],'expire_dispatch_push');
   for(const url of ['http://fcm.googleapis.com/fcm/send/1','https://fcm.googleapis.com.evil.invalid/x','https://user@fcm.googleapis.com/x','https://fcm.googleapis.com:8080/x','https://localhost/x']) assert.equal(safeEndpoint(url),false);
 });
 
-test('worker uses only generic known payload types and reopens app when closed',async()=>{
+test('worker falls back for older payloads and reopens app when closed',async()=>{
   const handlers={},shown=[],opened=[];
   const self={addEventListener:(name,fn)=>handlers[name]=fn, registration:{scope:'https://synthetic.invalid/app/',showNotification:async(...args)=>shown.push(args)},
     clients:{matchAll:async()=>[],openWindow:async url=>opened.push(url)}};
@@ -190,4 +190,22 @@ test('report push is distinct from requests and contains no report details',asyn
   const sql=await readFile(new URL('../supabase/report-alerts.sql',import.meta.url),'utf8');
   assert.match(sql,/p_type='requests' and a.role='supervisor' and j.is_statement/);
   assert.match(sql,/j.created_at between p_after and now\(\)/);
+});
+
+test('radio alerts preserve each job on one phone and only forward display fields',async()=>{
+  const packets=[],handlers={},shown=[];
+  const self={addEventListener:(n,cb)=>handlers[n]=cb,registration:{showNotification:async(...args)=>shown.push(args)}};
+  vm.runInNewContext(await readFile(new URL('../notification-worker.js',import.meta.url),'utf8'),{self,URL});
+  await runPushCycle({rpc:async(name,args)=>name==='claim_dispatch_push'?
+    ['12','13'].map(id=>({subscription_id:1,kind:'requests',event_id:id+':123'})):
+    {...delivery,radio:{job:args.p_event.split(':')[0],title:'🚗 DRIVER REQUEST',body:'BREAK RELIEF | NORTH GATE',notes:'excluded'}},
+    send:async(_,data)=>packets.push(JSON.parse(data))});
+  assert.equal(packets.length,2);
+  for(const packet of packets){
+    assert.equal(packet.radio.notes,undefined);
+    let done;handlers.push({data:{json:()=>packet},waitUntil:p=>done=p});await done;
+  }
+  assert.equal(shown[0][0],'🚗 DRIVER REQUEST');
+  assert.equal(shown[0][1].body,'BREAK RELIEF | NORTH GATE');
+  assert.notEqual(shown[0][1].tag,shown[1][1].tag);
 });

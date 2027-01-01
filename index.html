@@ -368,6 +368,13 @@
             <label><span id="optionName"></span><input name="label" maxlength="100" required></label>
             <label id="buildingNumberLabel" hidden>Building number<input name="buildingNumber" type="text" inputmode="numeric" pattern="[0-9]{1,3}" maxlength="3" placeholder="000"></label>
           </div>
+          <fieldset id="radioSettings" hidden>
+            <legend>Notification emoji</legend>
+            <label>Symbol before the alert title<select id="radioSymbol"></select></label>
+            <label id="radioCustomLabel" hidden>One emoji<input id="radioCustom" maxlength="64" placeholder="Paste an emoji"></label>
+            <div class="radio-preview"><small>Example notification</small><strong id="radioHeading"></strong><span id="radioSummary"></span><span>J. SMITH • #1042</span></div>
+            <small>Applies to alerts for this job type. Shared actions use the same symbol in both patrol menus.</small>
+          </fieldset>
           <fieldset id="optionTypes" hidden>
             <legend id="optionTypeTitle"></legend>
             <div id="optionTypeChoices"></div>

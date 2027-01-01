@@ -9,11 +9,13 @@ self.addEventListener('push', event => {
     if (!data || !Number.isFinite(data.expires) || data.expires <= Date.now() || !Object.hasOwn(bodies, data.type) || typeof data.tag !== 'string' ||
         !/^dispatch-(requests|messages):[0-9a-f-]{36}$/i.test(data.tag) || !data.tag.startsWith('dispatch-' + data.type + ':')) return;
     const report=data.type==='requests'&&data.report===true;
-    await self.registration.showNotification('AU Dispatch Hub', {
+    const radio=data.radio;
+    const specific=typeof radio?.title==='string' && typeof radio.body==='string' && /^\d+$/.test(radio.job);
+    await self.registration.showNotification(specific?radio.title:'AU Dispatch Hub', {
       icon:'icons/hub-192.png',
-      body:report?'A new report is available in the activity log.':bodies[data.type],
+      body:specific?radio.body:report?'A new report is available in the activity log.':bodies[data.type],
       data:{category:report?'reports':data.type},
-      ...(report?{}:{tag:data.tag})
+      ...(specific?{tag:data.tag+(report?':report:':':')+radio.job}:report?{}:{tag:data.tag})
     });
   })());
 });

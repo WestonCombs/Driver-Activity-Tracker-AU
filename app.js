@@ -462,7 +462,7 @@ function drawOptionList() {
     const label = {shared:'Shared', driver:'Driver only', patrol:'Foot only'}[option.eligibility]
       || classificationLabels[option.classification];
     const badge = label ? node('span', label, 'option-badge ' + (option.eligibility || option.classification)) : null;
-    const button = node('button', option.label, 'option-row');
+    const button = node('button', [option.notification_emoji,option.label].filter(Boolean).join(' '), 'option-row');
     button.type = 'button';
     button.dataset.optionId = option.id;
     button.draggable = visibleIds.length > 1;
@@ -621,6 +621,35 @@ async function saveOptionOrder(visibleIds, movedId, target) {
   }
 }
 
+let radioAvailable=false;
+const radioSymbols = ['None','🚗 Driver','🛡️ Patrol','⭐ Supervisor','🚨 Incident','👁️ Observation','📋 Report','📦 Delivery','🚻 Restroom','☕ Break','🤝 Assistance','📍 Location','⛽ Fuel','🚙 Travel','🔑 Access','🏢 Building','📣 Announcement','💬 Message','⚠️ Caution','🔔 Alert','🔦 Check','📝 Notes','🆘 Help','🚧 Barrier','🕒 Time','🔴 Red','🟠 Orange','🟡 Yellow','🟢 Green','🔵 Blue','🟣 Purple','Custom emoji…'];
+const radioChoice=()=>get('radioSymbol').value==='custom'?get('radioCustom').value.trim():get('radioSymbol').value;
+function validSymbol(value){
+  return !value || (Array.from(value).length<=32 && /[\p{Extended_Pictographic}\p{Regional_Indicator}⃣]/u.test(value)
+    && [...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(value)].length===1);
+}
+function setupRadio(option,category){
+  const box=get('radioSettings'),select=get('radioSymbol'),custom=get('radioCustom');
+  box.hidden=!radioAvailable || !['action','service'].includes(category);
+  if(box.hidden)return;
+  const saved=option?.notification_emoji||'';
+  select.replaceChildren(...radioSymbols.map((s,i)=>new Option(s,!i?'':s.startsWith('Custom')?'custom':s.split(' ')[0])));
+  select.value=saved;
+  if(select.selectedIndex<0)select.value='custom';
+  custom.value=select.value==='custom'?saved:'';
+  function preview(){
+    get('radioCustomLabel').hidden=select.value!=='custom';
+    const symbol=radioChoice();
+    const name=fields.label.value.trim();
+    const heading=option?.is_statement?'NEW REPORT':category==='action'?'JOB MESSAGE':
+      /supervisor/i.test(name)?'SUPERVISOR REQUEST':'DRIVER REQUEST';
+    get('radioHeading').textContent=[validSymbol(symbol)?symbol:'',heading].filter(Boolean).join(' ');
+    get('radioSummary').textContent=(name||'Job type').toUpperCase()+(option?.is_statement?'':' | NORTH GATE');
+  }
+  select.onchange=custom.oninput=fields.label.oninput=preview;
+  preview();
+}
+
 function editOption(option = null) {
   editingOption = option;
   const config = optionDashboards[optionDashboard];
@@ -629,6 +658,8 @@ function editOption(option = null) {
   get('optionEditorTitle').textContent = option ? 'Edit ' + config.item : config.add;
   get('optionName').textContent = config.item + ' name';
   fields.label.value = option?.label ?? '';
+  fields.label.oninput=null;
+  setupRadio(option,config.category);
   fields.requiresLocation.checked = option?.requires_location ?? false;
   get('transportConfig').hidden = !option?.transport;
   for (const [key,name] of transportChoices) fields[name].checked = option?.transport_options?.[key] === true;
@@ -727,9 +758,13 @@ let patrolPickerVisit;
 let patrolPickerTrigger;
 let patrolPreviewPostId;
 
-function loadJobOptions() {
-  return client.from('job_options').select('id,category,label,requires_location,buildings,classification,eligibility,isBuildingPost,building_number,transport,transport_options,is_statement')
-    .order('sort_position', {nullsFirst: false}).order('id');
+async function loadJobOptions() {
+  const cols='id,category,label,requires_location,buildings,classification,eligibility,isBuildingPost,building_number,transport,transport_options,is_statement';
+  const query=columns=>client.from('job_options').select(columns).order('sort_position',{nullsFirst:false}).order('id');
+  const result=await query(cols+',notification_emoji');
+  if(result.error?.message?.includes('notification_emoji')){radioAvailable=false;return query(cols);}
+  if(!result.error)radioAvailable=true;
+  return result;
 }
 
 const patrolBuildings = locations => locations.filter(post => post.category === 'location' &&
@@ -3195,6 +3230,13 @@ if (!supabaseUrl || !supabasePublishableKey || !trackerGatewayUrl) {
         (category === 'action' || category === 'supervisor_action') && fields.requiresLocation.checked,
       classification: category === 'location' ? type : null, eligibility: category === 'action' ? type : null,
       building_number: buildingPost ? Number(number) : null};
+    if (!get('radioSettings').hidden) {
+      const symbol=radioChoice();
+      if(!validSymbol(symbol)||(!symbol&&get('radioSymbol').value==='custom')){
+        error.textContent='Choose one emoji or select None.';return;
+      }
+      values.notification_emoji=symbol;
+    }
     if (existing?.transport) values.transport_options = Object.fromEntries(
       transportChoices.map(([key,name]) => [key,fields[name].checked]));
     busy = true;

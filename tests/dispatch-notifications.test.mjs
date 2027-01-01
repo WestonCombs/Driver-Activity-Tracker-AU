@@ -26,10 +26,10 @@ function browser(t, hidden = true) {
   const messages = {value: 'messages', checked: false};
   let current = user;
   const registration = {
-    getNotifications: async ({tag}) => shown.has(tag) ? [shown.get(tag)] : [],
+    getNotifications: async ({tag}) => tag ? (shown.has(tag) ? [shown.get(tag)] : []) : [...shown.values()],
     showNotification: async (title, details) => {
       posts.push({title, ...details});
-      shown.set(details.tag, {close: () => shown.delete(details.tag)});
+      shown.set(details.tag, {tag:details.tag,close: () => shown.delete(details.tag)});
     }
   };
   const globals = {

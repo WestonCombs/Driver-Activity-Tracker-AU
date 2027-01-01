@@ -802,3 +802,9 @@ button.alert-chip { display:inline-flex; align-items:center; min-height:44px; wi
 #personDevices h3 { margin:16px 0 6px; }
 #shiftFacts, #personFacts { margin-top:10px; }
 @media(max-width:340px){ #checkShift { padding-inline:30px; text-wrap:balance; } }
+
+#radioSettings { min-width:0; margin-block:14px; }
+#radioSettings select, #radioSettings input { width:100%; }
+.radio-preview { display:grid; gap:3px; background:var(--accent-tint); border:1px solid var(--line); border-radius:12px; padding:14px; margin:12px 0; overflow-wrap:anywhere; font-size:14px; }
+.radio-preview strong { margin-top:4px; letter-spacing:.03em; }
+.dispatch-alert .alert-link { white-space:pre-line; overflow-wrap:anywhere; }
