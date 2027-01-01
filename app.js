@@ -1800,6 +1800,12 @@ function dispatchDetails(card, job) {
   card.append(response);
 }
 
+function canManageOwnRequest(job) {
+  return viewRole === 'post' && screen === 'post' && canWork() && job.kind === 'request' &&
+    job.status !== 'Complete' && ownRequest(job) &&
+    (!elevated() || (job.creator === profile.id && Boolean(job.creator_session)));
+}
+
 function officerRequestActions(job) {
   const menu = node('details', '', 'officer-request-help');
   const trigger = node('summary');
@@ -1816,7 +1822,7 @@ function officerRequestActions(job) {
   supervisor.dataset.queueAction = 'supervisor-support';
   supervisor.disabled = supervisorRequest(job);
   const person = profile;
-  const valid = () => profile === person && viewRole === 'post' && screen === 'post' && !elevated() && canWork();
+  const valid = () => profile === person && canManageOwnRequest(job);
   const claimedSlots = responseSlots(job).filter(slot => job.status === 'In progress' &&
     slot.assignee && slot.claimedAt && !slot.finishedAt && slot.confirmedAt !== undefined);
   for (const slot of claimedSlots) {
@@ -1887,7 +1893,7 @@ function item(job) {
   const identity = node('div');
   identity.append(badge(job), node('h4', job.title, 'job-card-title'));
   header.append(identity);
-  if (viewRole === 'post' && !elevated() && canWork() && ownRequest(job) && job.kind === 'request' && job.status !== 'Complete') {
+  if (canManageOwnRequest(job)) {
     header.append(officerRequestActions(job));
   }
   el.append(header, jobContext(job), jobTimes(job));

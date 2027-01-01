@@ -34,6 +34,12 @@ const fixture = window.fixture = {
       origin_post_id:2, ...overrides};
   }
 };
+const managerRole=new URL(location.href).searchParams.get('manager');
+if(managerRole){
+  fixture.account.role=managerRole;
+  fixture.account.roles=[managerRole,'post'];
+  fixture.controls=true;
+}
 fixture.jobs=[fixture.newJob()];
 Object.defineProperty(window,'Notification',{value:{permission:'denied'}});
 Object.defineProperty(navigator,'serviceWorker',{value:{getRegistration:async()=>undefined}});
@@ -103,7 +109,8 @@ export function createClient() {
       if(name==='dispatch_communicate_unread') return {abortSignal:()=>result(fixture.unreadCommunicate||0)};
       if(name==='tracker_session') return result(fixture.account);
       if(name==='tracker_profile') return result({...fixture.account,email:'synthetic@example.invalid'});
-      if(name==='account_status') return result({roles:[role],patrol_post_id:fixture.patrolPost});
+      if(name==='operator_controls_enabled')return result(!!fixture.controls);
+      if(name==='account_status') return result({roles:fixture.account.roles,patrol_post_id:fixture.patrolPost});
       if(name==='dispatch_messenger'){
         if(args.p_action==='jobs')return result(fixture.inbox||new URL(location.href).searchParams.has('inbox')?fixture.jobs:[]);
         if(args.p_action==='job_log')return result([{comment_id:12,body:'Thread '+args.p_target,created_at:now()}]);
@@ -234,6 +241,29 @@ async function main(){
 
   const driver=await tab('driver',390,844,true);
   await driver.send('Page.bringToFront');
+  if(process.env.HELP_ONLY){
+    for(const role of ['supervisor','admin']){
+      const m=await tab('post&manager='+role,390,844,true);
+      await m.send('Page.bringToFront');
+      const help='#records [data-queue-action=officer-help]';
+      await m.click(help);
+      await m.wait("document.querySelector('[data-queue-action=supervisor-support]:enabled')?.offsetHeight>0");
+      await m.click('[data-queue-action=supervisor-support]');
+      await m.wait('fixture.officerMutations===1&&!mockBusy()');
+      await m.run("fixture.jobs[0]=fixture.newJob({status:'In progress',driver:'responder',claimed_at:new Date().toISOString(),driver_response_confirmed_at:null});mockRefresh()");
+      await m.click(help);
+      await m.wait("document.querySelector('[data-queue-action=confirm-driver]:enabled')?.offsetHeight>0");
+      await m.click('[data-queue-action=revoke]');
+      await m.wait('actionDialog.open');
+      await m.click('#dialogCancel');
+      await m.run("fixture.controls=false;mockRefresh()");
+      await m.wait("!records.querySelector('.officer-request-help')");
+      await m.run("fixture.controls=true;fixture.jobs[0].creator='another';mockRefresh()");
+      assert(await m.run("!records.querySelector('.officer-request-help')"));
+      console.log('PASS Officer Help for '+role+' with controls, ownership and active session');
+    }
+    return;
+  }
   if(process.env.MESSAGES_ONLY){
     await driver.run("fixture.inbox=true;fixture.jobs=[fixture.newJob({id:21,unread_job_messages:3}),fixture.newJob({id:22,unread_job_messages:0})]");
     await driver.click('#recentMenu');
