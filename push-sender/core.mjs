@@ -45,6 +45,7 @@ export async function runPushCycle({ rpc, send }) {
           expires,
           ...(delivery.radio ? {radio:{job:delivery.radio.job,title:delivery.radio.title,body:delivery.radio.body}} : {}),
           ...(isReport(first) ? { report: true } : {}),
+          ...(first.kind==='messages' && /^driver:\d+$/.test(first.event_id)?{assignment:first.event_id.slice(7)}:{}),
           type: first.kind,
           tag: `dispatch-${first.kind}:${delivery.user_id}`,
         });

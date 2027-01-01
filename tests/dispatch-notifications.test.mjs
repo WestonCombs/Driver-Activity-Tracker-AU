@@ -120,7 +120,7 @@ test('a hidden tab without browser permission leaves the event for a visible tab
 
   document.hidden = false;
   await peer.deliver(b.user, 'requests', fetchEvents, () => true);
-  assert.equal(b.get('dispatchAlertRequests').hidden, false);
+  assert.equal(b.get('dispatchAlertRequests').hidden, true);
 });
 
 test('a rejected system notification leaves the event available for in-app delivery', async t => {
@@ -137,7 +137,7 @@ test('a rejected system notification leaves the event available for in-app deliv
 
   document.hidden = false;
   await b.alerts.deliver(b.user, 'requests', fetchEvents, () => true);
-  assert.equal(b.get('dispatchAlertRequests').hidden, false);
+  assert.equal(b.get('dispatchAlertRequests').hidden, true);
 });
 
 test('a candidate that loses eligibility while the worker starts never posts', async t => {
@@ -238,7 +238,7 @@ test('visible tabs deduplicate a route event and still deliver later support for
     alerts.deliver(b.user, 'requests', async () => [first, first], () => true)));
   const readSeen = () => JSON.parse(b.store.get(b.preferences + ':seen'));
   assert.deepEqual(Object.keys(readSeen()), ['requests:42:100']);
-  assert.equal(b.get('dispatchAlertRequests').hidden, false);
+  assert.equal(b.get('dispatchAlertRequests').hidden, true);
   assert.equal(announcements, 1);
   await b.alerts.deliver(b.user, 'requests', async () => [first, event('42:110')], () => true);
   assert.deepEqual(Object.keys(readSeen()), ['requests:42:100', 'requests:42:110']);
@@ -511,7 +511,7 @@ test('shift gate suppresses banners and sound before opt-in and on expiry during
   await scoped.deliver(b.user,'requests',async()=>[event('allowed')],()=>true);
   assert.equal(b.sounds.length,1);
 });
-test('supervisor report banners respect shift consent, deduplicate and retain concurrent requests', async t => {
+test('supervisor report announcements respect shift consent, deduplicate and retain concurrent requests', async t => {
   const b = browser(t, false);
   b.user.role = 'supervisor';
   b.user.roles = ['supervisor'];
@@ -526,7 +526,7 @@ test('supervisor report banners respect shift consent, deduplicate and retain co
   await deliver(report);
   await deliver(report);
   assert.equal(b.sounds.length,1);
-  assert.equal(b.get('dispatchAlertRequests').textContent,'A new report is available in the activity log.');
+  assert.equal(b.get('announceDispatchRequests').textContent,'A new report is available in the activity log.');
   await deliver(event('report:3'),event('4:123'));
-  assert.match(b.get('dispatchAlertRequests').textContent,/job requests and reports/);
+  assert.match(b.get('announceDispatchRequests').textContent,/job requests and reports/);
 });

@@ -209,3 +209,28 @@ test('radio alerts preserve each job on one phone and only forward display field
   assert.equal(shown[0][1].body,'BREAK RELIEF | NORTH GATE');
   assert.notEqual(shown[0][1].tag,shown[1][1].tag);
 });
+
+test('message taps carry the exact job across warm and cold starts, with independent driver transitions',async()=>{
+  const handlers={},shown=[],opened=[],posted=[];
+  let windows=[];
+  const self={addEventListener:(n,cb)=>handlers[n]=cb,registration:{scope:'https://synthetic.invalid/app/',showNotification:async(...args)=>shown.push(args)},
+    clients:{matchAll:async()=>windows,openWindow:async url=>opened.push(url)}};
+  vm.runInNewContext(await readFile(new URL('../notification-worker.js',import.meta.url),'utf8'),{self,URL});
+  const fire=async(name,event)=>{let pending;handlers[name]({...event,waitUntil:p=>pending=p});await pending;};
+  await runPushCycle({
+    rpc:async(name,args)=>name==='claim_dispatch_push'?
+      ['88','driver:100','driver:101'].map(event_id=>({subscription_id:1,kind:'messages',event_id})):
+      {...delivery,radio:{job:'39',title:args.p_event,body:'BREAK RELIEF | ACR1'}},
+    send:async(_,data)=>fire('push',{data:{json:()=>JSON.parse(data)}})
+  });
+  assert.equal(new Set(shown.map(([,n])=>n.tag)).size,3);
+  assert.equal(shown.filter(([,n])=>n.data.category==='assignment').length,2);
+  const notification=shown.find(([t])=>t==='88')[1];
+  assert(notification.renotify);
+  const tap=()=>fire('notificationclick',{notification:{...notification,close(){}}});
+  await tap();
+  assert.equal(opened[0],'https://synthetic.invalid/app/?alert=messages&job=39');
+  windows=[{url:'https://synthetic.invalid/app/',focus:async()=>{},postMessage:m=>posted.push({...m})}];
+  await tap();
+  assert.deepEqual(posted,[{alert:'messages',job:'39'}]);
+});

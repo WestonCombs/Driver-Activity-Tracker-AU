@@ -169,7 +169,6 @@ main { min-height: 100dvh; padding-bottom: calc(var(--dock) + 32px + env(safe-ar
 #notice.settled { position: static; box-shadow: none; }
 #notice:empty { display: none; }
 #notice.success { color: var(--complete); }
-.dispatch-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 12px 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--pending-tint); }
 .sheet, .item, #entry, .option-panel, #blockEditor, .access-card, .activity-filters, #supervisorRequests, .roster-overview, .roster-group {
   padding: 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-1);
 }
@@ -796,7 +795,6 @@ button.alert-chip { display:inline-flex; align-items:center; min-height:44px; wi
 }
 
 
-.dispatch-alert .alert-link { display:block; padding:6px 0; background:transparent; color:var(--ink); font-weight:500; text-align:left; text-decoration:underline; text-underline-offset:3px; }
 #dispatchReports { max-height:24vh; overflow:auto; }
 .shift-sheet .job-dialog-actions { box-shadow:0 22px var(--surface); }
 #personDevices h3 { margin:16px 0 6px; }
@@ -807,4 +805,6 @@ button.alert-chip { display:inline-flex; align-items:center; min-height:44px; wi
 #radioSettings select, #radioSettings input { width:100%; }
 .radio-preview { display:grid; gap:3px; background:var(--accent-tint); border:1px solid var(--line); border-radius:12px; padding:14px; margin:12px 0; overflow-wrap:anywhere; font-size:14px; }
 .radio-preview strong { margin-top:4px; letter-spacing:.03em; }
-.dispatch-alert .alert-link { white-space:pre-line; overflow-wrap:anywhere; }
+
+.messenger-row > span:nth-child(2) { flex:1; min-width:0; overflow-wrap:anywhere; }
+.messenger-row > .unread-messages { margin-inline-start:auto; flex:none; min-width:22px; font-weight:700; }

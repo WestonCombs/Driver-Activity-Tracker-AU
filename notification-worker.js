@@ -11,11 +11,13 @@ self.addEventListener('push', event => {
     const report=data.type==='requests'&&data.report===true;
     const radio=data.radio;
     const specific=typeof radio?.title==='string' && typeof radio.body==='string' && /^\d+$/.test(radio.job);
+    const assignment=specific&&data.type==='messages'&&/^\d+$/.test(data.assignment);
+    const category=assignment?'assignment':report?'reports':data.type;
     await self.registration.showNotification(specific?radio.title:'AU Dispatch Hub', {
       icon:'icons/hub-192.png',
       body:specific?radio.body:report?'A new report is available in the activity log.':bodies[data.type],
-      data:{category:report?'reports':data.type},
-      ...(specific?{tag:data.tag+(report?':report:':':')+radio.job}:report?{}:{tag:data.tag})
+      data:{category,...(specific&&data.type==='messages'?{job:String(radio.job)}:{})},
+      ...(specific?{renotify:true,tag:assignment?data.tag+':driver:'+data.assignment:data.tag+(report?':report:':':')+radio.job}:report?{}:{tag:data.tag})
     });
   })());
 });
@@ -32,12 +34,15 @@ self.addEventListener('notificationclick', event => {
         (location.pathname === scope.pathname || location.pathname === index.pathname);
     });
     const category=event.notification.data?.category;
-    const valid=['requests','messages','reports'].includes(category);
+    const valid=['requests','messages','reports','assignment'].includes(category);
+    const id=event.notification.data?.job;
+    const job=category==='messages'&&/^\d+$/.test(id)?String(id):null;
     if(app){
       await app.focus();
-      if(valid)app.postMessage({alert:category});
+      if(valid)app.postMessage({alert:category,...(job?{job}:{})});
     }else if(self.clients.openWindow){
       if(valid)scope.searchParams.set('alert',category);
+      if(job)scope.searchParams.set("job",job);
       await self.clients.openWindow(scope.href);
     }
   })());

@@ -15,9 +15,6 @@ export const notificationWindowMs = 10 * 60 * 1000;
 export function setupNotifications({get, shiftSince, currentUser, playSound = () => {}}) {
   const controls = get('notificationControls');
   const status = get('notificationStatus');
-  const reportList=get('dispatchReports');
-  const banner = get('dispatchAlert');
-  const messages = {requests: get('dispatchAlertRequests'), messages: get('dispatchAlertMessages')};
   const announcements = {requests: get('announceDispatchRequests'), messages: get('announceDispatchMessages')};
   const startedAt = Date.now();
   let worker;
@@ -272,11 +269,6 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
     else if(!hasUnsavedOptOut(currentUser())) status.textContent='Changes not saved. Check your connection and try again.';
   };
 
-  get('dismissDispatchAlert').onclick = () => {
-    const hadFocus = banner.contains(document.activeElement);
-    for (const type of Object.keys(types)) clear(type);
-    if (hadFocus) get('screen').focus({preventScroll: true});
-  };
   if (channel) channel.onmessage = ({data}) => {
     if (typeof data?.id !== 'string' || !Object.hasOwn(types, data.type) || typeof data.token !== 'string') return;
     const user = {id: data.id};
@@ -304,14 +296,7 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
   });
 
   function clear(type) {
-    messages[type].hidden = true;
-    messages[type].textContent = '';
     announcements[type].textContent = '';
-    if(type==='requests'&&reportList){
-      reportList.textContent='';
-      reportList.hidden=true;
-    }
-    banner.hidden = Object.values(messages).every(message => message.hidden)&&reportList?.hidden!==false;
   }
 
   function closeSystemAlert(user, type) {
@@ -403,7 +388,10 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
       catch { return; }
       if (systemAlert) {
         try {
-          await registration.showNotification('AU Dispatch Hub', {body, tag: tag(user, type)});
+          if(type==='messages'&&fresh.every(e=>e.radio?.job)){
+            for(const {radio,event_id} of fresh)await registration.showNotification(radio.title,{
+              body:radio.body,renotify:true,tag:tag(user,type)+':'+event_id,data:{category:event_id.startsWith('driver:')?'assignment':type,job:radio.job}});
+          }else await registration.showNotification('AU Dispatch Hub', {body, tag: tag(user, type)});
           return;
         } catch {
           if (document.hidden || !eligible()) {
@@ -414,23 +402,6 @@ export function setupNotifications({get, shiftSince, currentUser, playSound = ()
           }
         }
       }
-      const navigate=detail=>window.dispatchEvent(new CustomEvent('dispatch-alert',{detail}));
-      if(reports&&reportList?.append){
-        for(const report of fresh.filter(e=>type==='requests' && String(e.event_id).startsWith('report:'))){
-          const button=document.createElement('button');
-          button.className='alert-link';
-          button.textContent=describe(report)||'A new report is available in the activity log.';
-          button.onclick=()=>navigate('reports');
-          reportList.append(button);
-        }
-        reportList.hidden=false;
-      }
-      if(reports<fresh.length||!reportList?.append){
-        messages[type].onclick=()=>navigate(type);
-        messages[type].textContent=reportList?.append?(fresh.filter(e=>!String(e.event_id).startsWith('report:')).map(describe).filter(Boolean).join('\n')||types[type]):body;
-        messages[type].hidden=false;
-      }
-      banner.hidden = false;
       announcements[type].replaceChildren(body);
       playSound(user);
     });

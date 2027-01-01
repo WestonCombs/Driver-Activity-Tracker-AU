@@ -46,7 +46,7 @@ export function entryFor(environment, url) {
   const fragment = new URLSearchParams((url.hash || '').replace(/^#/, ''));
   if (fragment.has('access_token') || fragment.has('error') || query.has('code') || query.has('error'))
     return {action: 'open', reason: 'auth-callback', platform, browser};
-  if(platform==='android' && ['reports','requests','messages'].includes(query.get('alert'))) return {action:'open', reason:'notification', platform, browser};
+  if(platform==='android' && ['reports','requests','messages','assignment'].includes(query.get('alert'))) return {action:'open', reason:'notification', platform, browser};
   if (query.get('browser') === '1') return {action: 'open', reason: 'browser', platform, browser};
   return {action: 'install', reason: 'phone-browser', platform, browser};
 }

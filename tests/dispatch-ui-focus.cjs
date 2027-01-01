@@ -41,6 +41,7 @@ const result = data => Promise.resolve({data,error:null});
 class Query {
   constructor(table) {this.table=table;this.filters=[];}
   select() {return this;}
+  in(key,ids){this.filters.push(row=>ids.includes(String(row[key])));return this;}
   order() {return this;}
   range() {return this;}
   limit() {return this;}
@@ -103,7 +104,15 @@ export function createClient() {
       if(name==='tracker_session') return result(fixture.account);
       if(name==='tracker_profile') return result({...fixture.account,email:'synthetic@example.invalid'});
       if(name==='account_status') return result({roles:[role],patrol_post_id:fixture.patrolPost});
-      if(name==='dispatch_messenger') return result(args.p_action==='flags'?{direct:false,files:false}:[]);
+      if(name==='dispatch_messenger'){
+        if(args.p_action==='jobs')return result(fixture.inbox||new URL(location.href).searchParams.has('inbox')?fixture.jobs:[]);
+        if(args.p_action==='job_log')return result([{comment_id:12,body:'Thread '+args.p_target,created_at:now()}]);
+        return result(args.p_action==='flags'?{direct:false,files:false}:[]);
+      }
+      if(name==='read_job_messages'){
+        fixture.jobs.find(j=>j.id===args.p_id).unread_job_messages=0;
+        fixture.readJob=args.p_id;
+      }
       if(name==='save_dispatch_profile') fixture.patrolPost=args.p_post_id;
       if(name==='officer_request_action') {
         fixture.officerMutations++;
@@ -131,7 +140,7 @@ export function createClient() {
   };
 }
 `;
-const files=new Set(['boot.js','shell.js','site-clock.js','shift-phone.js','roster-status.js','install-policy.js','styles/tokens.css','styles/dispatch.css','styles/icons.css','index.html','shift-roster-demo.html','app.js','theme.js','style.css','workspace.css','messenger.js','notifications.js','notification-extras.js','shift-alerts.js','manifest.webmanifest']);
+const files=new Set(['back-navigation.js','boot.js','shell.js','site-clock.js','shift-phone.js','roster-status.js','install-policy.js','styles/tokens.css','styles/dispatch.css','styles/icons.css','index.html','shift-roster-demo.html','app.js','theme.js','style.css','workspace.css','messenger.js','notifications.js','notification-extras.js','shift-alerts.js','manifest.webmanifest']);
 const ext={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webmanifest':'application/manifest+json'};
 const server=http.createServer((req,res)=>{
   const file=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
@@ -225,6 +234,32 @@ async function main(){
 
   const driver=await tab('driver',390,844,true);
   await driver.send('Page.bringToFront');
+  if(process.env.MESSAGES_ONLY){
+    await driver.run("fixture.inbox=true;fixture.jobs=[fixture.newJob({id:21,unread_job_messages:3}),fixture.newJob({id:22,unread_job_messages:0})]");
+    await driver.click('#recentMenu');
+    await driver.wait("workspace.dataset.screen==='recent'");
+    await driver.click('#messengerLaunch');
+    await driver.wait("messengerContent.querySelector('.unread-messages')?.textContent==='3'");
+    assert.equal(await driver.run("messengerContent.querySelectorAll('.unread-messages:not([hidden])').length"),1);
+    await driver.run("window.dispatchEvent(new CustomEvent('dispatch-alert',{detail:{category:'messages',job:'21'}}))");
+    await driver.wait("messengerContent.textContent.includes('Thread 21')&&fixture.readJob===21");
+    await driver.click('#messengerBack');
+    await driver.wait("messengerContent.querySelectorAll('.unread-messages[hidden]').length===2");
+    await driver.run('history.back()');
+    await driver.wait("messenger.hidden&&workspace.dataset.screen==='recent'");
+    await driver.run('history.back()');
+    await driver.wait("workspace.dataset.screen==='driver'&&!history.state?.dispatchDepth");
+    await driver.click('#messengerLaunch');
+    await driver.click('#messengerMinimize');
+    await driver.wait('messenger.hidden&&!history.state?.dispatchDepth');
+    await driver.send('Page.navigate',{url:base+'/?role=driver&inbox=1&alert=messages&job=1'});
+    await driver.wait("window.fixture?.readJob===1 && messengerContent.textContent.includes('Thread 1')");
+    await driver.run('history.back()');
+    await driver.wait('messenger.hidden&&!history.state?.dispatchDepth');
+    assert.deepEqual(driver.errors,[]);
+    console.log('PASS mobile inbox badges, read receipt, exact job, Back and cold launch');
+    return;
+  }
   if(process.env.SHIFT_ONLY){
     const shot=async (t,name)=>{
       await delay(300);
@@ -353,12 +388,12 @@ async function main(){
   await officer.wait('shiftDialog.open');
   await officer.click('#shiftYes');
   await officer.run("fixture.events=[{event_id:'synthetic',occurred_at:new Date(Date.now()).toISOString()}];mockRefresh()");
-  await officer.wait('!dispatchAlert.hidden && !dispatchAlertMessages.hidden');
+  await officer.wait("announceDispatchMessages.textContent && !document.getElementById('dispatchAlert')");
   await officer.click('#shiftAction');
   await officer.click('#shiftOptOutConfirm');
-  await officer.wait('dispatchAlert.hidden');
+  await officer.wait("!announceDispatchMessages.textContent");
   await officer.run("fixture.events=[{event_id:'after-stop',occurred_at:new Date(Date.now()).toISOString()}];mockRefresh()");
-  assert(await officer.run('dispatchAlert.hidden && !shiftDialog.open'));
+  assert(await officer.run("!announceDispatchMessages.textContent && !shiftDialog.open"));
   console.log('PASS rejected and accepted officer escalations, request form after cooldown, visible Communicate delivery and stop');
   const admin=await tab('admin',1440,900);
   await admin.send('Page.bringToFront');

@@ -93,14 +93,6 @@
   <p id="notice" role="status"></p>
   <div id="announceDispatchRequests" class="dispatch-announcement" role="status"></div>
   <div id="announceDispatchMessages" class="dispatch-announcement" role="status"></div>
-  <section id="dispatchAlert" class="dispatch-alert" hidden aria-label="Dispatch alert">
-    <div>
-      <button class="alert-link" id="dispatchAlertRequests" hidden></button>
-      <div id="dispatchReports" hidden></div>
-      <button class="alert-link" id="dispatchAlertMessages" hidden></button>
-    </div>
-    <button type="button" id="dismissDispatchAlert" class="secondary">Dismiss</button>
-  </section>
   <form class="access-card" id="login" data-title="Staff sign-in" hidden>
     <label for="loginEmail">Email</label>
     <input id="loginEmail" name="email" type="email" autocomplete="username" required>
@@ -265,7 +257,7 @@
       <fieldset id="notificationControls">
         <legend>Alert types</legend>
         <label><input type="checkbox" value="requests" aria-labelledby="requestAlertLabel" aria-describedby="requestAlertHelp"><span><strong id="requestAlertLabel">Job requests</strong><small id="requestAlertHelp">Eligible Driver, Patrol and Supervisor requests. Supervisors also receive incident and observation reports.</small></span></label>
-        <label><input type="checkbox" value="messages" aria-labelledby="messageAlertLabel" aria-describedby="messageAlertHelp"><span><strong id="messageAlertLabel">Job conversations</strong><small id="messageAlertHelp">When someone sends a message on a job you requested or are assigned to.</small></span></label>
+        <label><input type="checkbox" value="messages" aria-labelledby="messageAlertLabel" aria-describedby="messageAlertHelp"><span><strong id="messageAlertLabel">Job messages and driver updates</strong><small id="messageAlertHelp">First unread message per job, plus driver claims and drops on your requests.</small></span></label>
       </fieldset>
       <p id="notificationStatus" class="muted" role="status"></p>
       <h3>How alerts reach this device</h3>
@@ -570,7 +562,7 @@
   <p id="shiftHint" class="muted"></p>
   <fieldset id="shiftTypes"><legend>Alert types</legend>
     <label id="offerRequests"><input type="checkbox" id="shiftRequests"><span>Job requests<small id="requestHint"></small></span></label>
-    <label><input type="checkbox" id="shiftMessages"><span>Job conversations<small>When someone messages on a job you requested or are assigned to.</small></span></label>
+    <label><input type="checkbox" id="shiftMessages"><span>Job messages and driver updates<small>First unread message per job, plus driver claims and drops on your requests.</small></span></label>
   </fieldset>
   <p id="typeHint"></p>
   <fieldset><legend id="reachTitle">How alerts reach this device</legend>

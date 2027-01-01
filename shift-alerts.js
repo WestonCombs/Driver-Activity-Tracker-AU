@@ -189,7 +189,7 @@ export function shiftAlerts(get,user,alerts,rpc,key,context=()=>({})){
     get('shiftSound').disabled=!any||!!get('notificationSound').disabled;
     text('phoneHint',!key?'Not available yet. The server is not set up for this.':!any?'Choose an alert type first.':phone.registered()?'Registered on this device.':'Your phone asks for permission next.');
     text('reachTitle',/iPhone|Android/.test(phone.kind)?'How alerts reach this phone':'How alerts reach this device');
-    text('typeHint',!manual&&!any?'Choose at least one type to turn on alerts.':!manual?'You will get: '+boxes.map((b,i)=>b.checked?['Job requests','Job conversations'][i]:'').filter(Boolean).join(', ')+'.':'');
+    text('typeHint',!manual&&!any?'Choose at least one type to turn on alerts.':!manual?'You will get: '+boxes.map((b,i)=>b.checked?['Job requests','Job messages and driver updates'][i]:'').filter(Boolean).join(', ')+'.':'');
     text('presenceHint',working?'Checking in puts you on Shift Roster. Supervisors and admins see that you are here and your alert status.':
       manual?'Shift Roster lists Drivers, Patrol and Officers, so this turns on alerts without adding you to it.'+(user().role==='admin'?' Admins do not get incident or observation report alerts.':''):'');
     text('shiftYes',saving?'Saving…':!working?'Turn on alerts':check?(here(p)?'Save changes':'Turn on alerts here'):any?'Check in with alerts':'Check in without alerts');

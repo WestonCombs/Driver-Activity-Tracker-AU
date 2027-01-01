@@ -1,4 +1,4 @@
-export function setupMessenger(rpc, openCompletedJob, onRead = () => {}) {
+export function setupMessenger(rpc, openCompletedJob, onRead = () => {}, loadCounts, onToggle = () => {}) {
   const get = name => document.getElementById('messenger' + name);
   const panel = document.getElementById('messenger');
   const content = get('Content');
@@ -69,11 +69,55 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}) {
   compact.addEventListener('change', syncModal);
 
   function minimize(restoreFocus = false) {
+    const wasOpen=!panel.hidden;
     panel.hidden = true;
+    if(wasOpen) onToggle(false);
     syncModal();
     launch.hidden = !profile;
     ++revision;
     if (restoreFocus && profile) launch.focus();
+  }
+  function jobItem(job) {
+    const completed = job.status === 'Complete';
+    const deleted = Boolean(job.deleted_at);
+    const label = deleted
+      ? 'Deleted by ' + (job.deleted_by_role === 'admin' ? 'Admin' : 'Supervisor') + ' (' + job.deleted_by_name + ')'
+      : job.revoked_at ? 'Revoked' : job.is_statement ? 'Reported' : completed ? 'Finished' : job.status;
+    return {id: job.id, job: true, title: job.title, completed,
+      inRecentRequests: job.in_recent_requests, completedAt: job.completed_at || job.created_at,
+      participants: job.participants,
+      jobState: deleted ? 'deleted' : job.revoked_at ? '' : completed ? 'complete'
+        : job.status === 'In progress' ? 'in-progress' : '',
+      subtitle: job.completed_at ? label + ' · ' + time(job.completed_at) : label};
+  }
+  function selectThread(item) {
+    thread=item;
+    searching=false;
+    file=null;
+    get('Text').value=drafts.get(key(item))||'';
+    get('Minimize').focus();
+    return render();
+  }
+  let countRevision=0;
+  async function refreshCounts(){
+    if(panel.hidden||thread||searching||!profile||!loadCounts)return;
+    const rows=[...content.querySelectorAll('[data-inbox-job]')];
+    if(!rows.length)return;
+    const seq=++countRevision, current=revision;
+    try {
+      for(let i=0;i<rows.length;i+=80){
+        const batch=rows.slice(i,i+80);
+        const counts=await loadCounts(batch.map(row=>row.dataset.inboxJob));
+        if(current!==revision||seq!==countRevision)return;
+        for(const row of batch){
+          const n=counts.get(row.dataset.inboxJob)||0;
+          const badge=row.querySelector('.unread-messages');
+          badge.hidden=!n;
+          badge.textContent=n?String(n):'';
+          badge.setAttribute('aria-label',n+' unread '+(n===1?'message':'messages'));
+        }
+      }
+    } catch { /* Keep the inbox usable if the count query is offline. */ }
   }
   function showRows(items) {
     clearContent();
@@ -86,16 +130,16 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}) {
       if (item.jobState) avatar.classList.add('messenger-job-' + item.jobState);
       avatar.setAttribute('aria-hidden', 'true');
       row.append(avatar, details);
-      row.onclick = () => {
-        thread = item;
-        searching = false;
-        file = null;
-        get('Text').value = drafts.get(key(item)) || '';
-        get('Minimize').focus();
-        render();
-      };
+      if(item.job){
+        row.dataset.inboxJob=String(item.id);
+        const badge=make('span','','unread-messages');
+        badge.hidden=true;
+        row.append(badge);
+      }
+      row.onclick = () => selectThread(item);
       content.append(row);
     }
+    void refreshCounts();
     if (!items.length) content.append(make('p', searching ? 'No staff match your search.' : 'No conversations yet.', 'messenger-empty'));
   }
   function showSearch() {
@@ -146,19 +190,7 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}) {
         if (revision !== current) return;
         showRows([
           ...direct.map(item => ({id:item.peer,title:name(people.find(person=>person.id===item.peer)),subtitle:item.body || 'Attachment'})),
-          ...history.map(job => {
-            const completed = job.status === 'Complete';
-            const deleted = Boolean(job.deleted_at);
-            const label = deleted
-              ? 'Deleted by ' + (job.deleted_by_role === 'admin' ? 'Admin' : 'Supervisor') + ' (' + job.deleted_by_name + ')'
-              : job.revoked_at ? 'Revoked' : job.is_statement ? 'Reported' : completed ? 'Finished' : job.status;
-            return {id: job.id, job: true, title: job.title, completed,
-              inRecentRequests: job.in_recent_requests, completedAt: job.completed_at || job.created_at,
-              participants: job.participants,
-              jobState: deleted ? 'deleted' : job.revoked_at ? '' : completed ? 'complete'
-                : job.status === 'In progress' ? 'in-progress' : '',
-              subtitle: job.completed_at ? label + ' · ' + time(job.completed_at) : label};
-          })
+          ...history.map(jobItem)
         ]);
       } else {
         const target = {p_target:String(thread.id)};
@@ -200,7 +232,7 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}) {
           const through = chat.reduce((latest, item) => Math.max(latest, Number(item.comment_id) || 0), 0);
           if (through) {
             const {error} = await rpc('read_job_messages', {p_id:thread.id, p_through:through});
-            if (!error && revision === current) onRead();
+            if (!error && revision === current) onRead(thread.id);
           }
         }
         if (!messages.length) {
@@ -214,14 +246,36 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}) {
       if (revision === current) content.removeAttribute('aria-busy');
     }
   }
-  launch.onclick = () => {
+  function reveal(){
+    const wasHidden=panel.hidden;
     panel.hidden = false;
     launch.hidden = true;
     syncModal();
     fitViewport();
     get('Minimize').focus();
-    render();
-  };
+    if(wasHidden)onToggle(true);
+  }
+  launch.onclick=()=>{reveal();render();};
+  async function openJob(id){
+    if(!profile||!/^\d+$/.test(String(id)))return;
+    reveal();
+    const current=++revision;
+    clearContent();
+    get('Compose').hidden=true;
+    status.textContent='Opening conversation…';
+    try{
+      const history=await call('jobs');
+      if(current!==revision)return;
+      const job=history.find(j=>String(j.id)===String(id));
+      if(job)return selectThread(jobItem(job));
+    }catch{if(current!==revision)return;}
+    thread=null;searching=false;file=null;jobs.checked=true;
+    await render();
+    if(current+1===revision)status.textContent='This conversation is unavailable.';
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden&&!panel.hidden&&thread?.job&&!sending)void render();
+  });
   get('Minimize').onclick = () => minimize(true);
   panel.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
@@ -285,7 +339,12 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}) {
         data:btoa(Array.from(new Uint8Array(await selected.arrayBuffer()),byte=>String.fromCharCode(byte)).join(''))
       } : null;
       if (profile !== actor) return;
-      await call(current.job?'job_send':'send',{p_target:String(current.id),p_body:body,p_attachment:attachment});
+      if(current.job&&!attachment){
+        const {error}=await rpc('send_dispatch_message',{p_id:current.id,p_body:body,p_private:false});
+        if(error)throw new Error(error.message);
+      }else{
+        await call(current.job?'job_send':'send',{p_target:String(current.id),p_body:body,p_attachment:attachment});
+      }
       if (profile !== actor) return;
       drafts.delete(key(current));
       if (thread===current) {
@@ -302,7 +361,7 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}) {
   get('Bar').addEventListener('touchend',event=>{
     if (event.changedTouches[0].clientY-swipe>55) minimize(true);
   });
-  return account => {
+  function reset(account) {
     profile=account;
     thread=null;
     flags={};
@@ -314,5 +373,6 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}) {
     get('Text').value='';
     clearContent();
     minimize();
-  };
+  }
+  return {reset,openJob,refreshCounts,close:()=>minimize(true)};
 }

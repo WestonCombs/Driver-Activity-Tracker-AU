@@ -43,7 +43,7 @@ async function deploy() {
  perform vault.create_secret(replace(gen_random_uuid()::text||gen_random_uuid()::text,'-',''),'dispatch_hook_v1');
  end if;
  end $$;
- select decrypted_secret as hook from vault.decrypted_secrets where name='dispatch_hook_v1';`,
+ select decrypted_secret as hook, to_regprocedure('tracker_private.dispatch_radio(text,text)') is not null as radio_installed from vault.decrypted_secrets where name='dispatch_hook_v1';`,
   });
   if (!/^[a-f0-9]{64}$/.test(row.hook)) throw Error();
   stage = 'function secrets';
@@ -93,17 +93,21 @@ async function deploy() {
     if(result){ connected=result.status_code===200;break; }
   }
   if(!connected) throw Error();
+  if (!row.radio_installed) {
   stage = 'database triggers';
   await api('/database/query', { query: sql });
   stage = 'radio notification migration';
   await api('/database/query',{query:read('../supabase/dispatch-radio.sql')});
+  }
+  stage = 'unread and driver transition migration';
+  await api('/database/query',{query:read('../supabase/message-events.sql')});
   stage = 'verify triggers';
   const [check] = await api('/database/query', {
     query:
-      "select count(*) as installed from pg_trigger where tgname in ('dispatch_push_created','dispatch_push_changed','dispatch_push_message') and tgenabled='O' and tgfoid='tracker_private.wake_dispatch_push()'::regprocedure",
+      "select count(*) as installed from pg_trigger where tgname in ('dispatch_push_created','dispatch_push_changed','dispatch_push_message','dispatch_driver_transition') and tgenabled='O' and tgfoid='tracker_private.wake_dispatch_push()'::regprocedure",
   });
-  if (Number(check.installed) !== 3) throw Error();
-  console.log('Radio notifications ready. Migration and probe passed. All three triggers are enabled.');
+  if (Number(check.installed) !== 4) throw Error();
+  console.log('Unread and driver alerts ready. All four triggers are enabled.');
 }
 deploy().catch((e) => {
   console.error('Setup stopped at ' + stage + (/^\d{3}$/.test(e.message) ? ' (HTTP ' + e.message + ')' : ''));

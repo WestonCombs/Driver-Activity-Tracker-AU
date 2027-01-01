@@ -1,3 +1,4 @@
+import {setupBackNavigation} from './back-navigation.js';
 import {periods, timeZone as siteZone} from './site-clock.js';
 import {rosterStatus} from './roster-status.js';
 import {shiftAlerts,isShiftTrigger} from './shift-alerts.js';
@@ -11,14 +12,28 @@ const {supabaseUrl, supabasePublishableKey, trackerGatewayUrl, dispatchPushPubli
 const incomingUrl=new URL(window.location.href);
 let pendingAlert=incomingUrl.searchParams.get('alert');
 if(pendingAlert){
+  if(pendingAlert==='messages'){
+    pendingAlert={category:'messages',job:incomingUrl.searchParams.get('job')};
+    incomingUrl.searchParams.delete('job');
+  }
   incomingUrl.searchParams.delete('alert');
   history.replaceState(history.state,'',incomingUrl);
 }
-async function followAlert(category){
-  if(!['requests','messages','reports'].includes(category))return;
-  if(!profile){pendingAlert=category;return;}
+async function followAlert(targetAlert){
+  const category=targetAlert?.category||targetAlert;
+  if(!['requests','messages','reports','assignment'].includes(category))return;
+  if(!profile||!viewRole){pendingAlert=targetAlert;return;}
   pendingAlert=null;
+  if(category==='messages' && /^\d+$/.test(targetAlert.job)){
+    const dialog=document.querySelector('dialog[open]');
+    if(dialog){
+      dialog.addEventListener('close',()=>void followAlert(targetAlert),{once:true});
+      return;
+    }
+    return messenger.openJob(targetAlert.job);
+  }
   if(busy||document.querySelector('dialog[open]')||[...document.querySelectorAll('textarea,input:not([type]),input[type=text],input[type=search],input[type=email],input[type=password]')].some(i=>i.getClientRects().length&&i.value.trim()&&i.value!==i.defaultValue))return;
+  if(category==='assignment')return returnToDefaultScreen(new Event('back'));
   if(category==='messages')return get('messengerLaunch').click();
   if(category==='reports')return profile.role==='supervisor'&&showView('operations','details');
   if(profile.role==='supervisor'){
@@ -31,7 +46,7 @@ async function followAlert(category){
   if(target){await showView(target);get('records').scrollIntoView();}
 }
 window.addEventListener('dispatch-alert',e=>void followAlert(e.detail));
-navigator.serviceWorker?.addEventListener?.('message',e=>{if(e.data?.alert)void followAlert(e.data.alert);});
+navigator.serviceWorker?.addEventListener?.('message',e=>{if(e.data?.alert)void followAlert({category:e.data.alert,job:e.data.job});});
 const accountOnly = document.documentElement.hasAttribute('data-account-only');
 const views = { post: 'Officer', driver: 'Driver', patrol: 'Foot Patrol / Firewatch', supervisor: 'Supervisor', admin: 'Admin' };
 const screens = { post: 'Service Requests', driver: 'Driver Activity', patrol: 'Foot Patrol / Firewatch Activity', glance: 'At a Glance',
@@ -171,8 +186,21 @@ function selectActivity(selection) {
   get('records').replaceChildren();
 }
 let client, profile, busy = false, generation = 0, previousRows = '';
-const resetMessenger = setupMessenger((name,args) => client.rpc(name,args), openCompletedJob,
-  () => { if (profile) void refreshUnreadBadge(profile); });
+const messenger = setupMessenger((name,args) => client.rpc(name,args), openCompletedJob,
+  id => {
+    updateUnreadBadges([{id,unread_job_messages:0}]);
+    if (profile) void refreshUnreadBadge(profile);
+  }, async ids=>{
+    const {data,error}=await client.from('jobs').select('id,unread_job_messages').in('id',ids);
+    if(error)throw error;
+    return new Map(data.map(row=>[String(row.id),Number(row.unread_job_messages)||0]));
+  },()=>syncBack());
+const syncBack=setupBackNavigation(window,{
+  away:()=>Boolean(profile&&screen&&screen!==(viewRole==='operations'?'glance':viewRole)),
+  messagesOpen:()=>!get('messenger').hidden || communicationDialog.open,
+  closeMessages:()=>communicationDialog.open?communicationDialog.close():messenger.close(),
+  home:()=>returnToDefaultScreen(new Event('back'))
+});
 let viewRole, screen, catalog = [], catalogKey = '', operatorMultiUserControls = false;
 let catalogState;
 let auditPage = 0;
@@ -1049,6 +1077,7 @@ async function showView(role, nextScreen = role === 'operations' ? 'glance' : ro
   }
   viewRole = role;
   screen = nextScreen;
+  syncBack();
   shiftsUI.render();
   markAccountMenuScreen(screen);
   ++generation;
@@ -1576,6 +1605,7 @@ async function refreshConversation(current = conversation) {
 get('closeCommunication').onclick = () => communicationDialog.close();
 communicationDialog.onclose = () => {
   if (communicationDialog.open) return;
+  syncBack();
   conversation?.returnFocus();
   conversation = null;
   messageForm.reset();
@@ -1652,6 +1682,7 @@ function communicateButton(job) {
         ...job.transport_job_notes.map(note => node('p', note.body, 'job-notes')));
     }
     communicationDialog.showModal();
+    syncBack();
     communicationHistory.scrollTop = 0;
     fitCommunicationViewport();
     refreshConversation();
@@ -2757,12 +2788,16 @@ let notificationPoll;
 let notificationScope = 0;
 let notificationBuilding;
 let badgePoll;
+let lastInboxCount;
 async function refreshUnreadBadge(person) {
   if (badgePoll === person) return;
   badgePoll = person;
   try {
     const {data, error} = await client.rpc('dispatch_communicate_unread').abortSignal(AbortSignal.timeout(5000));
-    if (!error && profile === person) unreadBadge.set(data);
+    if (!error && profile === person) {
+      unreadBadge.set(data);
+      if(lastInboxCount!==data){lastInboxCount=data;void messenger.refreshCounts();}
+    }
   } catch { /* Keep the last verified count on transient errors. */ }
   finally { if (badgePoll === person) badgePoll = undefined; }
 }
@@ -2956,7 +2991,7 @@ function sessionId(session) {
 }
 
 async function showSession(session) {
-  resetMessenger(null);
+  messenger.reset(null);
   window.dispatchTheme.use(null);
   setPatrolPickerOpen(false);
   patrolBuildingLink.hidden = true;
@@ -2988,6 +3023,7 @@ async function showSession(session) {
   unreadBadge.reset();
   viewRole = null;
   screen = null;
+  syncBack();
   profileReturn = null;
   catalog = [];
   catalogKey = '';
@@ -3046,7 +3082,7 @@ async function showSession(session) {
   } catch {
     // Start without a saved location when browser storage is unavailable.
   }
-  resetMessenger(profile);
+  messenger.reset(profile);
   alertSound.render();
   window.dispatchTheme.use(profile);
   get('manageProfile').hidden = false;
@@ -3816,6 +3852,7 @@ function setupProfileSettings() {
     profileReturn = {screen, selection: activitySelection};
     ++generation;
     screen = 'profile';
+    syncBack();
     markAccountMenuScreen(screen);
     patrolBuildingLink.hidden = true;
     get('workspace').hidden = true;
