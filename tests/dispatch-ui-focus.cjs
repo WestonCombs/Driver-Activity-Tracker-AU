@@ -339,6 +339,24 @@ async function main(){
 
   const officer=await tab('post',1440,900);
   await officer.send('Page.bringToFront');
+  for(const [width,status] of [[1440,'Pending'],[1440,'In progress'],[320,'In progress']]){
+    await officer.send('Emulation.setDeviceMetricsOverride',{width,height:740,deviceScaleFactor:1,mobile:width<500});
+    await officer.run("fixture.jobs=[fixture.newJob({status:"+JSON.stringify(status)+",driver:'In progress'==="+JSON.stringify(status)+"?'driver':null})];mockRefresh()");
+    await officer.wait("document.querySelector('#records .officer-help-icon')?.offsetWidth>=20");
+    assert(await officer.run(`(()=>{
+      const trigger=document.querySelector('#records [data-queue-action=officer-help]');
+      trigger.scrollIntoView({block:'center'});
+      const r=trigger.getBoundingClientRect();
+      return trigger.textContent.includes('Help') && parseFloat(getComputedStyle(trigger.firstChild).fontSize)>0 &&
+        r.height>=44 && r.right<=innerWidth && trigger.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    })()`));
+    await officer.click('#records [data-queue-action=officer-help]');
+    await officer.wait("document.querySelector('#records [data-queue-action=supervisor-support]:enabled')?.offsetHeight>0");
+    await officer.click('#records [data-queue-action=officer-help]');
+  }
+  await officer.send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  await officer.run('fixture.jobs=[fixture.newJob()];mockRefresh()');
+  console.log('PASS visible Help and Request Supervisor on pending and claimed requests, mobile and desktop');
   async function openRevoke() {
     await officer.run("window.originalHelp=document.querySelector('#records [data-queue-action=officer-help]'); originalHelp.focus()");
     await officer.click('#records [data-queue-action=officer-help]');

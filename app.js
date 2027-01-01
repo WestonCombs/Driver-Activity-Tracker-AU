@@ -1807,7 +1807,7 @@ function officerRequestActions(job) {
   trigger.setAttribute('aria-label', 'Help with ' + job.title);
   const icon = node('span', '?', 'officer-help-icon');
   icon.setAttribute('aria-hidden', 'true');
-  trigger.append(icon);
+  trigger.append(icon, 'Help');
   const panel = node('div', '', 'menu-panel officer-help-panel');
   const revoke = node('button', 'Revoke Request', 'officer-revoke');
   const supervisor = node('button', supervisorRequest(job) ? 'Supervisor Requested' : 'Request Supervisor');

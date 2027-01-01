@@ -65,7 +65,7 @@ button:disabled { cursor: default; background: var(--raised); color: var(--ink-3
 .delete-job, .delete-account, #removeOption, .officer-revoke { color: var(--danger); }
 
 /* An icon is a mask, so it follows the text colour */
-:is(#home, #accountMenu > summary, #closePatrolProfilePicker, .icon-only, .row-toggle, .officer-help-icon, .password-eye,
+:is(#home, #accountMenu > summary, #closePatrolProfilePicker, .icon-only, .row-toggle, .password-eye,
   #messengerBack, #messengerNew, #messengerMinimize, #messengerPlus, #messengerSend, #backToOptions, .communicate-button,
   #dispatchNavigation button, #operationsNavigation button, #toggleTools, #messengerLaunch, #managerNavigation button,
   #previousDate, #nextDate, #permissionSortDirection)::before,
@@ -216,11 +216,18 @@ main { min-height: 100dvh; padding-bottom: calc(var(--dock) + 32px + env(safe-ar
 .dispatch-response > button { justify-self: start; }
 .dispatch-assistance-note { display: grid; gap: 4px; }
 .dispatch-assistance-note .job-notes { margin-top: 4px; }
-.officer-request-help { position: relative; }
-.officer-request-help summary { --icon: var(--i-dots); display: grid; place-items: center; width: 44px; height: 44px; margin: -8px -8px 0 0; border-radius: var(--r-control); }
-.officer-help-icon { display: grid; font-size: 0; }
-@media (hover: hover) { .officer-request-help summary:hover { background: var(--raised); } }
-.officer-help-panel { top: 44px; right: -8px; width: 232px; }
+.officer-request-help { position:relative; flex:none; }
+.officer-request-help > summary {
+  display:flex; align-items:center; justify-content:center; gap:6px;
+  min-height:44px; padding:0 12px; color:var(--ink); background:var(--raised);
+  border:1px solid var(--line-strong); border-radius:var(--r-control); font-size:14px; font-weight:600;
+}
+.officer-help-icon {
+  display:grid; place-items:center; width:20px; height:20px; border:1.5px solid currentColor;
+  border-radius:50%; font:bold 14px/1 system-ui;
+}
+.officer-request-help[open] > summary, .officer-request-help > summary:hover { background:var(--pressed); }
+.officer-help-panel { top:calc(100% + 4px); right:0; width:min(232px, calc(100vw - 72px)); }
 .queue-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: var(--r-control); background: var(--raised); }
 
 /* New request and start activity */
