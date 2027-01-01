@@ -1,4 +1,4 @@
-export function setupMessenger(rpc, openCompletedJob, onRead = () => {}, loadCounts, onToggle = () => {}) {
+export function setupMessenger(rpc, openCompletedJob, onRead = () => {}, onToggle = () => {}) {
   const get = name => document.getElementById('messenger' + name);
   const panel = document.getElementById('messenger');
   const content = get('Content');
@@ -92,6 +92,7 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}, loadCou
   }
   function selectThread(item) {
     thread=item;
+    onToggle();
     searching=false;
     file=null;
     get('Text').value=drafts.get(key(item))||'';
@@ -100,24 +101,28 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}, loadCou
   }
   let countRevision=0;
   async function refreshCounts(){
-    if(panel.hidden||thread||searching||!profile||!loadCounts)return;
+    if(panel.hidden||thread||searching||!profile)return;
     const rows=[...content.querySelectorAll('[data-inbox-job]')];
     if(!rows.length)return;
     const seq=++countRevision, current=revision;
     try {
-      for(let i=0;i<rows.length;i+=80){
-        const batch=rows.slice(i,i+80);
-        const counts=await loadCounts(batch.map(row=>row.dataset.inboxJob));
-        if(current!==revision||seq!==countRevision)return;
-        for(const row of batch){
-          const n=counts.get(row.dataset.inboxJob)||0;
-          const badge=row.querySelector('.unread-messages');
-          badge.hidden=!n;
-          badge.textContent=n?String(n):'';
-          badge.setAttribute('aria-label',n+' unread '+(n===1?'message':'messages'));
-        }
+      const counts=await call('unread_jobs');
+      if(current!==revision||seq!==countRevision)return;
+      if(!counts||Array.isArray(counts))throw Error();
+      for(const row of rows){
+        const n=Number(counts[row.dataset.inboxJob])||0;
+        const badge=row.querySelector('.unread-messages');
+        badge.hidden=!n;
+        badge.textContent=n?String(n):'';
+        badge.setAttribute('aria-label',n+' unread '+(n===1?'message':'messages'));
       }
-    } catch { /* Keep the inbox usable if the count query is offline. */ }
+      if(status.dataset.countError){status.textContent='';delete status.dataset.countError;}
+    } catch {
+      if(current===revision && seq===countRevision && !status.textContent){
+        status.dataset.countError='true';
+        status.textContent='Unread counts unavailable. Retrying…';
+      }
+    }
   }
   function showRows(items) {
     clearContent();
@@ -151,6 +156,7 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}, loadCou
     const current = ++revision;
     if (panel.hidden || !profile) return;
     status.textContent = '';
+    delete status.dataset.countError;
     clearContent();
     content.setAttribute('aria-busy', 'true');
     try {
@@ -269,7 +275,7 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}, loadCou
       const job=history.find(j=>String(j.id)===String(id));
       if(job)return selectThread(jobItem(job));
     }catch{if(current!==revision)return;}
-    thread=null;searching=false;file=null;jobs.checked=true;
+    thread=null;searching=false;file=null;jobs.checked=true;onToggle();
     await render();
     if(current+1===revision)status.textContent='This conversation is unavailable.';
   }
@@ -293,15 +299,18 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}, loadCou
       }
     }
   });
-  get('Back').onclick = () => {
+  function inbox(){
     thread = null;
     searching = false;
     file = null;
     get('Minimize').focus();
-    render();
-  };
+    onToggle();
+    return render();
+  }
+  get('Back').onclick = inbox;
   get('New').onclick = () => {
     searching = true;
+    onToggle();
     const search = get('Search');
     search.value = '';
     get('SearchLabel').hidden = false;
@@ -374,5 +383,8 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}, loadCou
     clearContent();
     minimize();
   }
-  return {reset,openJob,refreshCounts,close:()=>minimize(true)};
+  return {reset,openJob,refreshCounts,close:()=>minimize(true),
+    depth:()=>panel.hidden?0:thread||searching?2:1,
+    showInbox:()=>{jobs.checked=true;reveal();return inbox();}
+  };
 }

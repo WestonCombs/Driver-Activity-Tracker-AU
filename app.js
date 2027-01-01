@@ -190,15 +190,15 @@ const messenger = setupMessenger((name,args) => client.rpc(name,args), openCompl
   id => {
     updateUnreadBadges([{id,unread_job_messages:0}]);
     if (profile) void refreshUnreadBadge(profile);
-  }, async ids=>{
-    const {data,error}=await client.from('jobs').select('id,unread_job_messages').in('id',ids);
-    if(error)throw error;
-    return new Map(data.map(row=>[String(row.id),Number(row.unread_job_messages)||0]));
   },()=>syncBack());
 const syncBack=setupBackNavigation(window,{
   away:()=>Boolean(profile&&screen&&screen!==(viewRole==='operations'?'glance':viewRole)),
-  messagesOpen:()=>!get('messenger').hidden || communicationDialog.open,
-  closeMessages:()=>communicationDialog.open?communicationDialog.close():messenger.close(),
+  messageDepth:()=>communicationDialog.open?2:messenger.depth(),
+  showInbox:()=>{
+    if(communicationDialog.open)communicationDialog.close();
+    void messenger.showInbox();
+  },
+  closeMessages:()=>messenger.close(),
   home:()=>returnToDefaultScreen(new Event('back'))
 });
 let viewRole, screen, catalog = [], catalogKey = '', operatorMultiUserControls = false;
@@ -2794,7 +2794,6 @@ let notificationPoll;
 let notificationScope = 0;
 let notificationBuilding;
 let badgePoll;
-let lastInboxCount;
 async function refreshUnreadBadge(person) {
   if (badgePoll === person) return;
   badgePoll = person;
@@ -2802,7 +2801,7 @@ async function refreshUnreadBadge(person) {
     const {data, error} = await client.rpc('dispatch_communicate_unread').abortSignal(AbortSignal.timeout(5000));
     if (!error && profile === person) {
       unreadBadge.set(data);
-      if(lastInboxCount!==data){lastInboxCount=data;void messenger.refreshCounts();}
+      if(messenger.depth()===1)void messenger.refreshCounts();
     }
   } catch { /* Keep the last verified count on transient errors. */ }
   finally { if (badgePoll === person) badgePoll = undefined; }

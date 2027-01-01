@@ -112,6 +112,7 @@ export function createClient() {
       if(name==='operator_controls_enabled')return result(!!fixture.controls);
       if(name==='account_status') return result({roles:fixture.account.roles,patrol_post_id:fixture.patrolPost});
       if(name==='dispatch_messenger'){
+        if(args.p_action==='unread_jobs')return result(Object.fromEntries(fixture.jobs.map(j=>[j.id,j.unread_job_messages||0])));
         if(args.p_action==='jobs')return result(fixture.inbox||new URL(location.href).searchParams.has('inbox')?fixture.jobs:[]);
         if(args.p_action==='job_log')return result([{comment_id:12,body:'Thread '+args.p_target,created_at:now()}]);
         return result(args.p_action==='flags'?{direct:false,files:false}:[]);
@@ -273,17 +274,18 @@ async function main(){
     assert.equal(await driver.run("messengerContent.querySelectorAll('.unread-messages:not([hidden])').length"),1);
     await driver.run("window.dispatchEvent(new CustomEvent('dispatch-alert',{detail:{category:'messages',job:'21'}}))");
     await driver.wait("messengerContent.textContent.includes('Thread 21')&&fixture.readJob===21");
-    await driver.click('#messengerBack');
+    await driver.run('history.back()');
     await driver.wait("messengerContent.querySelectorAll('.unread-messages[hidden]').length===2");
     await driver.run('history.back()');
-    await driver.wait("messenger.hidden&&workspace.dataset.screen==='recent'");
-    await driver.run('history.back()');
+    await driver.wait("messenger.hidden&&workspace.dataset.screen==='driver'");
     await driver.wait("workspace.dataset.screen==='driver'&&!history.state?.dispatchDepth");
     await driver.click('#messengerLaunch');
     await driver.click('#messengerMinimize');
     await driver.wait('messenger.hidden&&!history.state?.dispatchDepth');
     await driver.send('Page.navigate',{url:base+'/?role=driver&inbox=1&alert=messages&job=1'});
     await driver.wait("window.fixture?.readJob===1 && messengerContent.textContent.includes('Thread 1')");
+    await driver.run('history.back()');
+    await driver.wait("!messenger.hidden && messengerContent.querySelector('.messenger-row') && history.state?.dispatchDepth===1");
     await driver.run('history.back()');
     await driver.wait('messenger.hidden&&!history.state?.dispatchDepth');
     assert.deepEqual(driver.errors,[]);
