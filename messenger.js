@@ -77,8 +77,25 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}, onToggl
     ++revision;
     if (restoreFocus && profile) launch.focus();
   }
+  function otherParticipants(job) {
+    // dispatch_messenger returns nicknames in role order, once per account.
+    const seen = new Set();
+    const slots = [[job.creator, job.requester], [job.driver, job.driver_name],
+      [job.patrol, job.patrol_name], [job.supervisor, job.supervisor_name]]
+      .filter(([id, saved]) => {
+        if (!id) return Boolean(saved);
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+    const labels = job.participants?.length === slots.length ? job.participants : null;
+    return slots.flatMap(([id, saved], i) => {
+      const label = (labels?.[i] || saved)?.trim();
+      return label && id !== profile.id ? [label] : [];
+    });
+  }
   function jobItem(job) {
-    const participants = job.participants?.filter(name => name?.trim()) || [];
+    const participants = otherParticipants(job);
     const completed = job.status === 'Complete';
     const deleted = Boolean(job.deleted_at);
     const label = deleted

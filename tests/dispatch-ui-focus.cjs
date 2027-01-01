@@ -266,12 +266,13 @@ async function main(){
     return;
   }
   if(process.env.MESSAGES_ONLY){
-    await driver.run("fixture.inbox=true;fixture.jobs=[fixture.newJob({id:21,status:'Complete',completed_at:'2027-01-01T15:00:00Z',participants:['Weston Combs','Bob Sag','Morgan Williams','Alex Thomas'],unread_job_messages:3}),fixture.newJob({id:22,unread_job_messages:0})]");
+    await driver.run("fixture.inbox=true;fixture.jobs=[fixture.newJob({id:21,status:'Complete',completed_at:'2027-01-01T15:00:00Z',driver:fixture.account.id,patrol:'patrol',supervisor:'supervisor',participants:['Weston Combs','Bob Sag','Morgan Williams','Alex Thomas'],unread_job_messages:3}),fixture.newJob({id:22,creator:fixture.account.id,driver:fixture.account.id,participants:['Bob Sag'],unread_job_messages:0})]");
     await driver.click('#recentMenu');
     await driver.wait("workspace.dataset.screen==='recent'");
     await driver.click('#messengerLaunch');
     await driver.wait("messengerContent.querySelector('.unread-messages')?.textContent==='3'");
-    assert.match(await driver.run("messengerContent.querySelector('small').textContent"),/^Finished · Weston Combs, Bob Sag, Morgan Williams, Alex Thomas · .+/);
+    assert.match(await driver.run("messengerContent.querySelector('small').textContent"),/^Finished · Weston Combs, Morgan Williams, Alex Thomas · .+/);
+    assert.equal(await driver.run("messengerContent.querySelectorAll('small')[1].textContent"),'Pending');
     assert.ok(await driver.run("Array.from(messengerContent.querySelectorAll('small')).every(el=>el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight)"));
     assert.equal(await driver.run("messengerContent.querySelectorAll('.unread-messages:not([hidden])').length"),1);
     await driver.run("window.dispatchEvent(new CustomEvent('dispatch-alert',{detail:{category:'messages',job:'21'}}))");
