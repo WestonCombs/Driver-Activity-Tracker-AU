@@ -78,6 +78,7 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}, onToggl
     if (restoreFocus && profile) launch.focus();
   }
   function jobItem(job) {
+    const participants = job.participants?.filter(name => name?.trim()) || [];
     const completed = job.status === 'Complete';
     const deleted = Boolean(job.deleted_at);
     const label = deleted
@@ -85,10 +86,10 @@ export function setupMessenger(rpc, openCompletedJob, onRead = () => {}, onToggl
       : job.revoked_at ? 'Revoked' : job.is_statement ? 'Reported' : completed ? 'Finished' : job.status;
     return {id: job.id, job: true, title: job.title, completed,
       inRecentRequests: job.in_recent_requests, completedAt: job.completed_at || job.created_at,
-      participants: job.participants,
+      participants,
       jobState: deleted ? 'deleted' : job.revoked_at ? '' : completed ? 'complete'
         : job.status === 'In progress' ? 'in-progress' : '',
-      subtitle: job.completed_at ? label + ' · ' + time(job.completed_at) : label};
+      subtitle: [label, participants.join(', '), job.completed_at && time(job.completed_at)].filter(Boolean).join(' · ')};
   }
   function selectThread(item) {
     thread=item;

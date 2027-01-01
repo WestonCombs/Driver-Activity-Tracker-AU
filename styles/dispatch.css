@@ -814,4 +814,5 @@ button.alert-chip { display:inline-flex; align-items:center; min-height:44px; wi
 .radio-preview strong { margin-top:4px; letter-spacing:.03em; }
 
 .messenger-row > span:nth-child(2) { flex:1; min-width:0; overflow-wrap:anywhere; }
+.messenger-row[data-inbox-job] small { white-space:normal; line-height:1.4; }
 .messenger-row > .unread-messages { margin-inline-start:auto; flex:none; min-width:22px; font-weight:700; }
